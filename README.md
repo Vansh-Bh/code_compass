@@ -1,36 +1,84 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CodeCompass
 
-## Getting Started
+Navigate the open source landscape. CodeCompass helps developers find repositories worth contributing to, using contribution-readiness signals like `good first issue` labels and `CONTRIBUTING.md` guides.
 
-First, run the development server:
+## Phases
+
+| Phase | Name | Status |
+|---|---|---|
+| 0 | Cold-start Discovery | ✅ Done |
+| 1 | Single-Repo Ingestion | ✅ Done |
+
+### Phase 0 — Cold-start Discovery
+A landing list of repos worth contributing to, using cheap heuristics only. Searches GitHub for repos with `good first issue` / `help wanted` signals, checks each candidate, and caches the list in Postgres for 1 hour before re-fetching.
+
+### Phase 1 — Single-Repo Ingestion
+Paste (or click into) a repo → downloads a tarball, classifies every file, and shows the classification breakdown. Builds the `repos` / `repo_files` / `jobs` foundation that later phases hang off.
+
+## Setup
+
+### 1. Environment
+
+Copy `.env.local.example` to `.env.local` and fill in the values:
+
+```bash
+cp .env.local.example .env.local
+```
+
+- **`DATABASE_URL`** — a Postgres connection string (Neon, Supabase, or local). Get a free one at [neon.tech](https://neon.tech).
+- **`GITHUB_TOKEN`** — a GitHub PAT with `public_repo` scope ([create one here](https://github.com/settings/tokens)). Raises the API rate limit from 60/hr to 5,000/hr.
+
+### 2. Push the database schema
+
+```bash
+npx drizzle-kit push
+```
+
+(Load `.env.local` first if your shell doesn't pick it up: `dotenv -e .env.local -- npx drizzle-kit push`.)
+
+### 3. Run the dev server
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Using it
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- **`/discover`** — the Phase 0 repo list. Data refreshes from GitHub at most once per hour. Each card has an **Ingest** button.
+- **`/repo/{owner}/{name}`** — Phase 1 repo detail. If not ingested yet, hit **Ingest this repo**; it downloads the repo, classifies every file, and shows a breakdown (source / test / doc / config counts and sizes).
+- **`/api/ingest`** (POST `{ "owner": "...", "name": "..." }`) — programmatic ingestion.
+- **`/api/jobs/{id}/status`** (GET) — poll job progress.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Project Structure
 
-## Learn More
+```
+lib/
+  db/
+    schema.ts          # Drizzle table definitions (discovered_repos, repos, repo_files, jobs)
+    client.ts          # pg Pool + Drizzle client
+  github/
+    discover.ts        # Phase 0: GitHub Search API + caching
+  ingest/
+    classify.ts        # Phase 1: path/extension file classification
+    pipeline.ts        # Phase 1: tarball download → extract → classify → persist
+app/
+  api/
+    discover/          # GET /api/discover
+    ingest/            # POST /api/ingest
+    jobs/[id]/status/  # GET /api/jobs/[id]/status
+  discover/            # /discover — repo card grid (+ IngestChip)
+  repo/[owner]/[name]/ # /repo/{owner}/{name} — detail page, IngestButton, JobPoller
+  page.tsx             # Landing page
+drizzle.config.ts
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Tech Stack
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- **Next.js 16** (App Router, TypeScript, Turbopack)
+- **Tailwind CSS** + **shadcn/ui**
+- **Drizzle ORM** + **PostgreSQL** (Neon)
+- **GitHub REST API** (search, metadata, tarball downloads)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Next Up
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Phase 2 — deeper repo analysis on top of the ingested file data.
