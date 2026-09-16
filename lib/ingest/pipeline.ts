@@ -3,11 +3,18 @@ import os from "os";
 import path from "path";
 import * as tar from "tar";
 import { db } from "@/lib/db/client";
-import { repos, repoFiles, jobs } from "@/lib/db/schema";
+import { repos, repoFiles, jobs, symbols } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { classifyFile } from "@/lib/ingest/classify";
+import { detectLanguage, parseSource, initTreeSitter } from "@/lib/parser/typescript";
 
 const GITHUB_API = "https://api.github.com";
+
+/** Parse guard: skip source files over this size (minified/bundled output). */
+const MAX_PARSE_FILE_BYTES = 1024 * 1024;
+
+/** Chunk inserts to stay within Postgres parameter limits. */
+const CHUNK = 500;
 
 function githubHeaders(): Record<string, string> {
   return {
@@ -104,6 +111,7 @@ export async function runIngestion(jobId: number) {
 
     const filePaths = await walkDir(extracted);
     const inserts: { repoId: number; path: string; classification: typeof repoFiles.$inferInsert.classification; size: number }[] = [];
+    const sourceCandidates: { path: string; absPath: string }[] = [];
 
     for (const file of filePaths) {
       const relPath = path.relative(extracted, file).split(path.sep).join("/");
@@ -116,16 +124,59 @@ export async function runIngestion(jobId: number) {
         classification,
         size: stat.size,
       });
+      // Phase 3: remember parseable source files for the symbol step below
+      // (must run here while the tarball temp dir still exists).
+      if (
+        classification === "source" &&
+        stat.size <= MAX_PARSE_FILE_BYTES &&
+        detectLanguage(relPath)
+      ) {
+        sourceCandidates.push({ path: relPath, absPath: file });
+      }
     }
 
+    const pathToFileId = new Map<string, number>();
     if (inserts.length > 0) {
       // Replace any previous file listing for this repo.
       await db.delete(repoFiles).where(eq(repoFiles.repoId, repo.id));
-      // Insert in chunks to stay within Postgres parameter limits.
-      const CHUNK = 500;
+      // .returning gives the ids the parse step needs for symbols.file_id.
       for (let i = 0; i < inserts.length; i += CHUNK) {
-        await db.insert(repoFiles).values(inserts.slice(i, i + CHUNK));
+        const chunk = await db
+          .insert(repoFiles)
+          .values(inserts.slice(i, i + CHUNK))
+          .returning({ id: repoFiles.id, path: repoFiles.path });
+        for (const row of chunk) pathToFileId.set(row.path, row.id);
       }
+    }
+
+    // Clear stale symbols regardless of whether any files get stored above —
+    // the repo_files delete cascades to symbols, but a repo that flips to zero
+    // classified files would otherwise keep old rows.
+    await db.delete(symbols).where(eq(symbols.repoId, repo.id));
+
+    // Phase 3: parse every source file into symbols.
+    let symbolCount = 0;
+    if (sourceCandidates.length > 0 && pathToFileId.size > 0) {
+      await initTreeSitter();
+      const symbolRows: typeof symbols.$inferInsert[] = [];
+      for (const candidate of sourceCandidates) {
+        const fileId = pathToFileId.get(candidate.path);
+        const lang = fileId === undefined ? null : detectLanguage(candidate.path);
+        if (fileId === undefined || !lang) continue;
+        try {
+          const source = await fs.readFile(candidate.absPath, "utf8");
+          for (const sym of parseSource(source, lang)) {
+            symbolRows.push({ repoId: repo.id, fileId, ...sym });
+          }
+        } catch (err) {
+          // One malformed/undecodable file must not fail the whole ingestion.
+          console.warn(`[ingest] parse failed for ${candidate.path}`, err);
+        }
+      }
+      for (let i = 0; i < symbolRows.length; i += CHUNK) {
+        await db.insert(symbols).values(symbolRows.slice(i, i + CHUNK));
+      }
+      symbolCount = symbolRows.length;
     }
 
     await db.update(repos).set({ status: "ready" }).where(eq(repos.id, repo.id));
@@ -135,6 +186,7 @@ export async function runIngestion(jobId: number) {
       repo,
       fileCount: inserts.length,
       classifications: countByClassification(inserts),
+      symbolCount,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

@@ -1,4 +1,13 @@
-import { pgTable, serial, text, integer, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  serial,
+  text,
+  integer,
+  boolean,
+  timestamp,
+  uniqueIndex,
+  index,
+} from "drizzle-orm/pg-core";
 
 // ── Phase 0: discovered repos cache ──
 
@@ -12,6 +21,10 @@ export const discoveredRepos = pgTable(
     stars: integer("stars").notNull().default(0),
     language: text("language"),
     lastPushedAt: timestamp("last_pushed_at"),
+    goodFirstIssueCount: integer("good_first_issue_count")
+      .notNull()
+      .default(0),
+    hasContributing: boolean("has_contributing").notNull().default(false),
     fetchedAt: timestamp("fetched_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("discovered_repos_owner_name_idx").on(t.owner, t.name)]
@@ -86,3 +99,37 @@ export const jobs = pgTable("jobs", {
 });
 
 export type Job = typeof jobs.$inferSelect;
+
+// ── Phase 3: parsed symbols ──
+
+/**
+ * The doc's Phase 3 enum is function | class | method | interface; `import` is
+ * added because the same doc's goal text also says "extract … imports" and its
+ * setup lists `import_statement`. Imports are stored as plain symbols (no
+ * graph edges yet — that's Phase 4).
+ */
+export type SymbolType = "function" | "class" | "method" | "interface" | "import";
+
+export const symbols = pgTable(
+  "symbols",
+  {
+    id: serial("id").primaryKey(),
+    repoId: integer("repo_id")
+      .notNull()
+      .references(() => repos.id, { onDelete: "cascade" }),
+    fileId: integer("file_id")
+      .notNull()
+      .references(() => repoFiles.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    type: text("type").$type<SymbolType>().notNull(),
+    lineStart: integer("line_start").notNull(),
+    lineEnd: integer("line_end").notNull(),
+    language: text("language").notNull().default("typescript"),
+  },
+  (t) => [
+    index("symbols_repo_id_idx").on(t.repoId),
+    index("symbols_file_id_idx").on(t.fileId),
+  ]
+);
+
+export type SymbolRow = typeof symbols.$inferSelect;

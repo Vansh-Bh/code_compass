@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { repos, repoFiles, jobs } from "@/lib/db/schema";
+import { repos, repoFiles, jobs, symbols, discoveredRepos } from "@/lib/db/schema";
 import { IngestButton } from "./IngestButton";
 import { JobPoller } from "./JobPoller";
+import { eq, and } from "drizzle-orm";
 
 export default async function RepoPage({
   params,
@@ -86,7 +87,7 @@ function Badge({ status }: { status: string }) {
 }
 
 async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.$inferSelect }) {
-  const [counts, total] = await Promise.all([
+  const [counts, total, symbolCounts, symbolRows, discovered] = await Promise.all([
     db
       .select({
         classification: repoFiles.classification,
@@ -101,10 +102,47 @@ async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.
       .select({ n: sql<number>`count(*)`.as("n") })
       .from(repoFiles)
       .where(sql`${repoFiles.repoId} = ${repoId}`),
+    db
+      .select({
+        type: symbols.type,
+        count: sql<number>`count(*)`.as("count"),
+      })
+      .from(symbols)
+      .where(sql`${symbols.repoId} = ${repoId}`)
+      .groupBy(symbols.type)
+      .orderBy(sql`count(*) desc`),
+    db
+      .select({
+        id: symbols.id,
+        name: symbols.name,
+        type: symbols.type,
+        lineStart: symbols.lineStart,
+        lineEnd: symbols.lineEnd,
+        language: symbols.language,
+        path: repoFiles.path,
+      })
+      .from(symbols)
+      .innerJoin(repoFiles, sql`${symbols.fileId} = ${repoFiles.id}`)
+      .where(sql`${symbols.repoId} = ${repoId}`)
+      .orderBy(symbols.name)
+      .limit(100),
+    db
+      .select()
+      .from(discoveredRepos)
+      .where(
+        and(
+          eq(discoveredRepos.owner, repo.owner),
+          eq(discoveredRepos.name, repo.name)
+        )
+      )
+      .limit(1),
   ]);
 
   const totalFiles = total[0]?.n ?? 0;
   const totalBytes = counts.reduce((sum, c) => sum + (Number(c.bytes) || 0), 0);
+  const totalSymbols = symbolCounts.reduce((sum, c) => sum + Number(c.count), 0);
+  const d = discovered[0];
+  const hasParseableFiles = countFor(counts, "source") > 0;
 
   return (
     <div className="mt-6 space-y-6">
@@ -114,6 +152,25 @@ async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.
         {repo.license && (
           <span className="text-sm text-muted-foreground">{repo.license}</span>
         )}
+        {d && d.goodFirstIssueCount > 0 && (
+          <span className="text-xs rounded-full bg-green-500/10 text-green-600 px-2 py-0.5">
+            🚨 {d.goodFirstIssueCount.toLocaleString()} good first {d.goodFirstIssueCount === 1 ? "issue" : "issues"}
+          </span>
+        )}
+        {d?.hasContributing && (
+          <span className="text-xs rounded-full bg-secondary text-secondary-foreground px-2 py-0.5">
+            📖 contributing guide
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-3">
+        <IngestButton
+          owner={repo.owner}
+          name={repo.name}
+          force
+          label="Re-ingest"
+        />
+        <span className="text-xs text-muted-foreground">Re-download and re-parse from GitHub</span>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -146,6 +203,63 @@ async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.
             {totalFiles.toLocaleString()} files · {formatBytes(totalBytes)}
           </span>
         </div>
+      </div>
+
+      <div className="rounded-xl border bg-card p-5">
+        <h2 className="font-semibold mb-2">Symbols</h2>
+        {totalSymbols === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {hasParseableFiles
+              ? "No symbols found — this repo may use a language the parser does not support yet. Re-ingest after a parser upgrade to populate."
+              : "No parseable source files (currently supports .ts/.tsx/.js/.jsx)."}
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-3 mb-4">
+              {symbolCounts.map((c) => (
+                <span
+                  key={c.type}
+                  className="text-xs rounded-md bg-secondary px-2 py-1"
+                >
+                  {c.type}: {Number(c.count)}
+                </span>
+              ))}
+              <span className="text-xs text-muted-foreground px-2 py-1">
+                {totalSymbols.toLocaleString()} total
+              </span>
+            </div>
+            <div className="max-h-96 overflow-y-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-muted text-left text-muted-foreground">
+                    <th className="py-1 font-medium">Name</th>
+                    <th className="py-1 font-medium">Type</th>
+                    <th className="py-1 font-medium">File</th>
+                    <th className="py-1 font-medium text-right">Lines</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {symbolRows.map((s) => (
+                    <tr key={s.id} className="border-b border-muted last:border-0">
+                      <td className="py-1 font-mono text-xs">{s.name}</td>
+                      <td className="py-1">
+                        <span className="text-xs rounded-md bg-secondary px-1.5 py-0.5">
+                          {s.type}
+                        </span>
+                      </td>
+                      <td className="py-1 text-xs text-muted-foreground truncate max-w-[200px]">
+                        {s.path}
+                      </td>
+                      <td className="py-1 text-xs text-right font-mono text-muted-foreground">
+                        L{s.lineStart}–{s.lineEnd}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
