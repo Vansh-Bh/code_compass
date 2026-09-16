@@ -2,33 +2,16 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db/client";
 import { repos, jobs } from "@/lib/db/schema";
 import { runIngestion } from "@/lib/ingest/pipeline";
+import { github } from "@/lib/mcp/github-client";
 import { eq, sql } from "drizzle-orm";
 
-const GITHUB_API = "https://api.github.com";
-
-function githubHeaders(): Record<string, string> {
-  return {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    ...(process.env.GITHUB_TOKEN
-      ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }
-      : {}),
-  };
-}
-
+/**
+ * Repo metadata (`defaultBranch`, `license`, `stars`) fetched through the MCP
+ * client instead of the raw GitHub API.
+ */
 async function fetchRepoMetadata(owner: string, name: string) {
-  const res = await fetch(`${GITHUB_API}/repos/${owner}/${name}`, {
-    headers: githubHeaders(),
-  });
-  if (!res.ok) {
-    throw new Error(`GitHub returned ${res.status} for ${owner}/${name}`);
-  }
-  const data = await res.json();
-  return {
-    defaultBranch: data.default_branch ?? null,
-    license: data.license?.spdx_id ?? null,
-    stars: data.stargazers_count ?? 0,
-  };
+  const { defaultBranch, license, stars } = await github.getRepository(owner, name);
+  return { defaultBranch, license, stars };
 }
 
 export async function POST(request: Request) {
@@ -44,7 +27,11 @@ export async function POST(request: Request) {
       );
     }
 
-    // If already ready, don't re-ingest.
+    // Check if repo already exists. If ?force=true is passed, re-ingest even
+    // when ready (for populating symbols after a Phase upgrade, for example).
+    const url = new URL(request.url);
+    const force = url.searchParams.get("force") === "true";
+
     const [existing] = await db
       .select()
       .from(repos)
@@ -53,7 +40,7 @@ export async function POST(request: Request) {
       )
       .limit(1);
 
-    if (existing?.status === "ready") {
+    if (existing?.status === "ready" && !force) {
       const [job] = await db
         .select({ id: jobs.id, status: jobs.status })
         .from(jobs)
