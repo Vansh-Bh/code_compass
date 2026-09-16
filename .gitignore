@@ -44,3 +44,8 @@ next-env.d.ts
 PLAN.md
 CONTEXT.md
 OUTLINE.md
+
+# downloaded GitHub MCP server binary + its runtime command log
+bin/
+.runtime/
+.runtime-dev.log

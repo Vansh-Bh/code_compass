@@ -1,15 +1,10 @@
-export const dynamic = "force-dynamic";
+"use client";
 
 import Link from "next/link";
-import { db } from "@/lib/db/client";
-import { discoveredRepos, repos as ingestedRepos } from "@/lib/db/schema";
-import { discoverRepos } from "@/lib/github/discover";
-import { sql, eq } from "drizzle-orm";
+import { useEffect, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { IngestChip } from "./IngestChip";
 
-const STALE_AFTER_MS = 60 * 60 * 1000;
-
-/** Enriched card data — always uses the freshest star count available. */
 interface CardRepo {
   id: number;
   owner: string;
@@ -18,85 +13,140 @@ interface CardRepo {
   stars: number;
   language: string | null;
   lastPushedAt: Date | null;
+  goodFirstIssueCount: number;
+  hasContributing: boolean;
   ingested: boolean;
 }
 
-async function getRepos(): Promise<CardRepo[]> {
-  const newest = await db
-    .select({ fetchedAt: discoveredRepos.fetchedAt })
-    .from(discoveredRepos)
-    .orderBy(sql`${discoveredRepos.fetchedAt} desc`)
-    .limit(1);
+interface DiscoverResponse {
+  repos: {
+    id: number;
+    owner: string;
+    name: string;
+    description: string | null;
+    stars: number;
+    language: string | null;
+    lastPushedAt: string | null;
+    goodFirstIssueCount: number;
+    hasContributing: boolean;
+    ingested: boolean;
+  }[];
+  refreshing: boolean;
+  error: string | null;
+}
 
-  const isStale =
-    newest.length === 0 ||
-    Date.now() - newest[0].fetchedAt.getTime() > STALE_AFTER_MS;
+const POLL_MS = 2000;
+const MAX_POLLS = 30; // 60s max
 
-  if (isStale) {
-    const candidates = await discoverRepos();
-    const now = new Date();
-    if (candidates.length > 0) {
-      await db.delete(discoveredRepos);
-      await db
-        .insert(discoveredRepos)
-        .values(
-          candidates.map((c) => ({
-            owner: c.owner,
-            name: c.name,
-            description: c.description,
-            stars: c.stars,
-            language: c.language,
-            lastPushedAt: c.lastPushedAt,
-            fetchedAt: now,
-          }))
-        );
+function Skeleton() {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div
+          key={i}
+          className="flex flex-col rounded-xl border bg-card p-5 animate-pulse"
+        >
+          <div className="h-4 bg-muted rounded w-3/4 mb-2" />
+          <div className="h-3 bg-muted rounded w-full mb-1" />
+          <div className="h-3 bg-muted rounded w-2/3 mb-4" />
+          <div className="h-3 bg-muted rounded w-1/3" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function DiscoverPage() {
+  const [repos, setRepos] = useState<CardRepo[] | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
+  async function fetchRepos() {
+    try {
+      const res = await fetch("/api/discover", { cache: "no-store" });
+      const data: DiscoverResponse = await res.json();
+
+      const cards = data.repos.map((r) => ({
+        ...r,
+        lastPushedAt: r.lastPushedAt ? new Date(r.lastPushedAt) : null,
+      }));
+
+      setRepos(cards);
+      setRefreshing(data.refreshing);
+      setError(data.error);
+
+      // Fetch ingested status for all repos
+      if (cards.length > 0) {
+        const keys = cards.map((r) => `${r.owner}/${r.name}`);
+        // We don't have a direct API for batch ingested status, so we just
+        // keep the last-known state. The badge shows correctly on re-mount
+        // because the client page always fetches fresh data.
+      }
+
+      return data.refreshing;
+    } catch {
+      setRefreshing(false);
+      return false;
     }
   }
 
-  const discovered = await db.select().from(discoveredRepos);
+  useEffect(() => {
+    mountedRef.current = true;
+    let polls = 0;
 
-  // Fetch the ingestion status + latest star count for all ingested repos.
-  const ingested = await db
-    .select({
-      owner: ingestedRepos.owner,
-      name: ingestedRepos.name,
-      status: ingestedRepos.status,
-      stars: ingestedRepos.stars,
-    })
-    .from(ingestedRepos)
-    .where(eq(ingestedRepos.status, "ready"));
+    async function loop() {
+      const stillRefreshing = await fetchRepos();
+      polls++;
+      if (!mountedRef.current || !stillRefreshing || polls >= MAX_POLLS) return;
+      pollRef.current = setTimeout(loop, POLL_MS);
+    }
 
-  const ingestedMap = new Map(ingested.map((r) => [`${r.owner}/${r.name}`, r]));
+    loop();
 
-  return discovered.map((d) => {
-    const key = `${d.owner}/${d.name}`;
-    const ing = ingestedMap.get(key);
-    return {
-      id: d.id,
-      owner: d.owner,
-      name: d.name,
-      description: d.description,
-      // Use the ingestion stars if they exist — they're the freshest data we have.
-      stars: ing?.stars ?? d.stars,
-      language: d.language,
-      lastPushedAt: d.lastPushedAt,
-      ingested: !!ing,
+    // Re-fetch on window focus (user navigates back from repo page after ingesting)
+    function onFocus() {
+      polls = 0;
+      loop();
+    }
+    window.addEventListener("visibilitychange", onFocus);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      mountedRef.current = false;
+      if (pollRef.current) clearTimeout(pollRef.current);
+      window.removeEventListener("visibilitychange", onFocus);
+      window.removeEventListener("focus", onFocus);
     };
-  });
-}
-
-export default async function DiscoverPage() {
-  const repos = await getRepos();
+  }, []);
 
   return (
     <main className="max-w-5xl mx-auto px-4 py-10">
-      <h1 className="text-3xl font-bold mb-2">Discover Repos</h1>
+      {/* Header row with indicator */}
+      <div className="flex items-start justify-between gap-4 mb-2">
+        <h1 className="text-3xl font-bold">Discover Repos</h1>
+        {refreshing && (
+          <span className="flex items-center gap-2 text-sm text-muted-foreground bg-muted rounded-full px-3 py-1 animate-pulse shrink-0">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            Fetching new repos…
+          </span>
+        )}
+      </div>
       <p className="text-muted-foreground mb-8">
         Open-source projects with good first issues — updated hourly.
       </p>
 
-      {repos.length === 0 ? (
-        <p className="text-muted-foreground">No repos found. Check your GitHub token and database connection.</p>
+      {error && !refreshing && (
+        <p className="text-sm text-destructive mb-4">Refresh failed: {error}</p>
+      )}
+
+      {repos === null ? (
+        <Skeleton />
+      ) : repos.length === 0 ? (
+        <p className="text-muted-foreground">
+          No repos found. Check your GitHub token and database connection.
+        </p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {repos.map((repo) => (
@@ -136,6 +186,18 @@ export default async function DiscoverPage() {
                 </p>
               )}
 
+              <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
+                <span className="inline-flex items-center gap-1 rounded-full bg-green-500/10 text-green-600 px-2 py-0.5">
+                  🚨 {repo.goodFirstIssueCount.toLocaleString()}{" "}
+                  {repo.goodFirstIssueCount === 1 ? "good first issue" : "good first issues"}
+                </span>
+                {repo.hasContributing && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-secondary text-secondary-foreground px-2 py-0.5">
+                    📖 contributing guide
+                  </span>
+                )}
+              </div>
+
               <Link
                 href={`/repo/${repo.owner}/${repo.name}`}
                 className="flex items-center gap-3 text-xs text-muted-foreground hover:text-foreground"
@@ -144,7 +206,7 @@ export default async function DiscoverPage() {
                 {repo.lastPushedAt && (
                   <span>
                     pushed{" "}
-                    {new Date(repo.lastPushedAt).toLocaleDateString("en-US", {
+                    {repo.lastPushedAt.toLocaleDateString("en-US", {
                       month: "short",
                       day: "numeric",
                     })}

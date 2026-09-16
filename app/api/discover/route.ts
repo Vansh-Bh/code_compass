@@ -2,50 +2,35 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db/client";
-import { discoveredRepos } from "@/lib/db/schema";
-import { discoverRepos } from "@/lib/github/discover";
-import { sql } from "drizzle-orm";
-
-const STALE_AFTER_MS = 60 * 60 * 1000; // 1 hour
+import { discoveredRepos, repos as ingestedRepos } from "@/lib/db/schema";
+import { getDiscoverStatus } from "@/lib/github/discover";
+import { eq } from "drizzle-orm";
 
 export async function GET() {
-  // Check if we have fresh data
-  const newest = await db
-    .select({ fetchedAt: discoveredRepos.fetchedAt })
-    .from(discoveredRepos)
-    .orderBy(sql`${discoveredRepos.fetchedAt} desc`)
-    .limit(1);
+  const { repos, refreshing, error } = await getDiscoverStatus();
 
-  const isStale =
-    newest.length === 0 ||
-    Date.now() - newest[0].fetchedAt.getTime() > STALE_AFTER_MS;
+  // Fetch ingested status so the page can show "Ingested" badges
+  const ingested = await db
+    .select({
+      owner: ingestedRepos.owner,
+      name: ingestedRepos.name,
+      status: ingestedRepos.status,
+      stars: ingestedRepos.stars,
+    })
+    .from(ingestedRepos)
+    .where(eq(ingestedRepos.status, "ready"));
 
-  if (!isStale) {
-    const rows = await db.select().from(discoveredRepos);
-    return NextResponse.json({ repos: rows, cached: true });
-  }
+  const ingestedMap = new Map(ingested.map((r) => [`${r.owner}/${r.name}`, r]));
 
-  // Fetch fresh data and upsert
-  const candidates = await discoverRepos();
-  const now = new Date();
+  const enriched = repos.map((r) => {
+    const key = `${r.owner}/${r.name}`;
+    const ing = ingestedMap.get(key);
+    return {
+      ...r,
+      stars: ing?.stars ?? r.stars,
+      ingested: !!ing,
+    };
+  });
 
-  if (candidates.length > 0) {
-    await db.delete(discoveredRepos);
-    await db
-      .insert(discoveredRepos)
-      .values(
-        candidates.map((c) => ({
-          owner: c.owner,
-          name: c.name,
-          description: c.description,
-          stars: c.stars,
-          language: c.language,
-          lastPushedAt: c.lastPushedAt,
-          fetchedAt: now,
-        }))
-      );
-  }
-
-  const rows = await db.select().from(discoveredRepos);
-  return NextResponse.json({ repos: rows, cached: false });
+  return NextResponse.json({ repos: enriched, refreshing, error });
 }
