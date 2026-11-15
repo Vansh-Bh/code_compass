@@ -19,7 +19,7 @@ No paid API provider is configured. Preserve the user's preference for local/no-
 
 | Priority | Work | Dependencies | Acceptance criteria |
 | --- | --- | --- | --- |
-| 1 | Retrieval relevance correction | Existing keyword/vector search | Distinguish application code from archived research/generated content; reduce duplicate evidence; inspect a small verified set of repo questions before/after; preserve baseline comparisons and evidence citations |
+| 1 | Retrieval corpus/diversity correction — implemented and verified | Existing keyword/vector search | Distinguish application code from archived research/generated content; reduce duplicate evidence; inspect a small verified set of repo questions before/after; preserve baseline comparisons and evidence citations |
 | 2 | Phase 6 issue intelligence | Existing MCP/repo tables; validated pagination | Persist and refresh actual open issues independently of code snapshots; handle closed issues; show measurable difficulty signals and reasons in the overview; local clarity scoring requires a separate model decision |
 | 3 | Remaining graph support, Phase 7 and initial Phase 12 | Relevant retrieval, issues, graph, commit/PR file history | Address module patterns needed by evaluation repos; rank files with separate retrieval/graph/history components; call production ranking on 5–10 verified issue/fix cases with Recall@K, MRR and Precision@K |
 | 4 | Phase 8 explanations | Ranking, retained source, issue/revision identities; local generator | Structured explanation claims cite supplied file/line/commit evidence; reject invalid citations; revision-aware cache and issue detail route |
@@ -38,4 +38,6 @@ No paid API provider is configured. Preserve the user's preference for local/no-
 
 ## Scope of the next change
 
-Fix demonstrated retrieval noise before adding ranking or explanations. Current results can rank downloaded research HTML and unrelated functions highly. Test quality against known application behavior; neither a successful query nor cosine similarity/overlap is proof of relevance. Do not add new paid providers or unrelated phases during that correction.
+The bounded corpus/diversity correction is delivered: shared query-time categories, project/all/raw modes, overlap suppression and per-file limits. See [before/after checks](RETRIEVAL_EVALUATION.md). Reference noise is removed by default; unsupported queries can still rank unrelated application code. Broader relevance work remains a prerequisite for Phase 7 mapping/Phase 8 explanations.
+
+**Next: Phase 6 issue intelligence**, starting with issue pagination, persistence, independent refresh and measurable scoring. Keep the no-paid-API constraint. Do not introduce explanations, chat or file mapping during that milestone.

@@ -226,7 +226,11 @@ test("retrieval retains exact evidence, isolates repos and atomically replaces c
   assert(results.every((r) => r.revision === "a".repeat(40)));
   assert(results.some((r) => r.sourceType === "doc"));
   const symbolResults = await searchKeywords("authenticate", queued.repo.id);
-  assert(symbolResults.some((r) => r.symbolId !== null && r.lineStart === 2));
+  // Diversification may retain a higher-scored source window instead of the
+  // contained symbol. Both modes must preserve the original cited evidence.
+  assert(symbolResults.some((r) => r.path === "auth.ts" && r.lineStart <= 2 && r.lineEnd >= 2));
+  const rawSymbolResults = await searchKeywords("authenticate", queued.repo.id, 10, { scope: "all", deduplicate: false });
+  assert(rawSymbolResults.some((r) => r.symbolId !== null && r.lineStart === 2));
   for (const row of results) {
     const original = row.path === "auth.ts" ? source : "# Authentication\nSession authentication validates credentials.";
     assert.equal(row.content, original.split("\n").slice(Number(row.lineStart) - 1, Number(row.lineEnd)).join("\n"));
@@ -350,4 +354,57 @@ test("embedding connection loss is handled, prevents stale writes and resumes sa
   const result = await indexEmbeddings(repo.id, config);
   assert.equal(result.indexed, 2);
   assert.equal((await db.select().from(chunkEmbeddings)).length, 18);
+});
+
+
+test("project search excludes reference/generated content, diversifies evidence and preserves raw access", async (t) => {
+  const { chunks, chunkEmbeddings } = await import("../lib/db/schema");
+  const { searchKeywords } = await import("../lib/retrieval/search");
+  const { searchSimilar } = await import("../lib/embeddings/search");
+  const { embeddingProfile } = await import("../lib/embeddings/provider");
+  const { corpusExpression, classifyCorpus } = await import("../lib/retrieval/policy");
+  const config = { provider: "ollama" as const, model: "relevance-fixture", dimensions: 3, endpoint: "http://localhost:11434/api/embed" };
+  const { repo } = await jobFor("relevance");
+  const profile = embeddingProfile(config);
+  let missingReference: number | undefined;
+  for (const [path, classification, content] of [
+    ["docs/research/login.xml", "source", "login login login imported archive page"],
+    ["LICENSE.md", "doc", "login license example"],
+    ["public/app.min.js", "source", "login generated minified code"],
+    ["public/sw.js", "source", "/* @generated */ login service worker"],
+    ["README.md", "doc", "login documentation explains sessions"],
+    ["src/auth.ts", "source", "login validates sessions"],
+  ] as const) {
+    const [file] = await db.insert(repoFiles).values({ repoId: repo.id, path, classification }).returning();
+    const isCode = path === "src/auth.ts";
+    const windows = isCode ? [[10, 20], [1, 80], [100, 110], [120, 130]] : [[1, 10]];
+    for (const [lineStart, lineEnd] of windows) {
+      const [chunk] = await db.insert(chunks).values({ repoId: repo.id, fileId: file.id, sourceType: isCode && lineStart === 10 ? "symbol" : classification === "doc" ? "doc" : "source",
+        revision: "a".repeat(40), lineStart, lineEnd, content: `${content} ${lineStart}` }).returning();
+      if (path === "LICENSE.md") { missingReference = chunk.id; continue; }
+      await db.insert(chunkEmbeddings).values({ chunkId: chunk.id, profile, dimensions: 3,
+        embedding: isCode ? [0.9, 0.1, 0] : path === "README.md" ? [0.8, 0.2, 0] : [1, 0, 0] });
+    }
+  }
+  t.mock.method(globalThis, "fetch", async () => Response.json({ embeddings: [[1, 0, 0]], prompt_eval_count: 1 }));
+  const defaultKeyword = await searchKeywords("login", repo.id);
+  const defaultSemantic = await searchSimilar("login", repo.id, 10, config);
+  for (const rows of [defaultKeyword, defaultSemantic]) {
+    assert(rows.some((r) => r.path === "src/auth.ts"));
+    assert(rows.some((r) => r.path === "README.md"));
+    assert(rows.every((r) => ["application", "documentation"].includes(r.corpus)));
+    assert(rows.filter((r) => r.path === "src/auth.ts").length <= 2);
+    assert(!rows.some((r) => r.path === "src/auth.ts" && r.lineStart === 1), "contained source window should not duplicate the higher-ranked symbol");
+  }
+  const rawKeyword = await searchKeywords("login", repo.id, 50, { scope: "all", deduplicate: false });
+  assert(rawKeyword.some((r) => r.corpus === "reference"));
+  assert(rawKeyword.some((r) => r.corpus === "generated"));
+  assert.equal(rawKeyword.filter((r) => r.path === "src/auth.ts").length, 4);
+  await assert.rejects(searchSimilar("login", repo.id, 10, config, { scope: "all" }), /incomplete/);
+  await db.insert(chunkEmbeddings).values({ chunkId: missingReference!, profile, dimensions: 3, embedding: [1, 0, 0] });
+  const rawSemantic = await searchSimilar("login", repo.id, 50, config, { scope: "all", deduplicate: false });
+  assert.equal(rawSemantic.length, rawKeyword.length);
+  const parity = await db.execute(sql`SELECT f.path,f.classification,c.content,${corpusExpression} AS corpus
+    FROM chunks c JOIN repo_files f ON f.id=c.file_id WHERE c.repo_id=${repo.id}`);
+  for (const row of parity.rows) assert.equal(row.corpus, classifyCorpus(String(row.path), String(row.classification), String(row.content)));
 });

@@ -61,12 +61,12 @@ The baseline above records the state before the follow-up milestones; it is not 
 | 2 | Implemented with deviations | REST archive/revision/metadata exceptions; stronger response validation and issue pagination |
 | 3 | Substantial TS/JS support | More syntax/languages and structured parse diagnostics |
 | 4 | Phase 4A delivered; full graph partial | Barrel exports, tsconfig aliases, CommonJS, complete binding/type analysis |
-| 5 | Keyword/local semantic mechanics implemented | Relevance tuning and broader evaluation; no search UI |
+| 5 | Keyword/local semantic search and corpus/diversity policy implemented | Unsupported queries, ranking tuning and broader evaluation; no search UI |
 | 6–8 | Not implemented | Issue persistence/scoring, ranking/history signals, explanations/caching |
 | 9 | Overview/symbol-table foundation | Drill-down, graph UI, chat and onboarding |
 | 10–12 | Not implemented | Identity, tracking, personalization and production ranking evaluation |
 
-A real repository comparison completed successfully but ranked archived research HTML, license text and unrelated symbols among query matches. Semantic infrastructure is functional; relevance is not established. Retrieval correction is the next bounded task before issue mapping. Synthetic synonym smoke tests are useful functional checks, not general benchmarks.
+Initial real-repository comparison ranked archived research HTML, license text and unrelated symbols among matches. The retrieval correction now excludes recognizable reference/generated categories by default and diversifies overlapping evidence, with explicit all/raw modes. It applies at query time to existing stored chunks/vectors and labels result corpora. Exact filters and real before/after checks are in [RETRIEVAL_EVALUATION.md](RETRIEVAL_EVALUATION.md). Unsupported sign-in questions still return unrelated application code; no authentication flow or general search accuracy is claimed. Synthetic synonym tests remain functional checks, not benchmarks.
 
 Authentication/user isolation, CI automation, archive budgets, standalone parser-asset tracing and large-repository performance remain incomplete. No paid LLM integration is configured. The homepage/assets, environment template, diagnostics and duplicated documentation were cleaned up for repository review. Original plans and shared agent instructions remain versioned.
 

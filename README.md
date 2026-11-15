@@ -11,7 +11,7 @@ CodeCompass helps developers discover open-source repositories, inspect their co
 - PostgreSQL keyword search and optional local Ollama semantic search with resumable indexing.
 - Versioned SQL upgrades, regression tests and isolated database integration tests.
 
-Search currently runs through terminal commands. Real-repository results revealed noisy research/archive matches, so retrieval relevance needs improvement before it is used for issue mapping. See the [audit](docs/CODEBASE_AUDIT.md), [roadmap](docs/UPDATED_ROADMAP.md) and [progress](docs/DEVELOPMENT_PROGRESS.md).
+Search currently runs through terminal commands. Default project scope now excludes recognizable reference/generated content and reduces overlapping passages. Real-repository checks still show unsupported-query false positives; ranking needs broader evaluation before issue mapping. See the [audit](docs/CODEBASE_AUDIT.md), [roadmap](docs/UPDATED_ROADMAP.md) and [progress](docs/DEVELOPMENT_PROGRESS.md).
 
 ## Setup
 
@@ -96,6 +96,17 @@ ollama pull nomic-embed-text
 npm run embed -- 19
 npm run search:compare -- 19 "how does a user sign in"
 ```
+
+Both search commands default to project code/docs, excluding recognizable archive/research, license, fixture and generated material. Results include a `corpus` label and preserve original file/line/revision evidence. Up to two distinct passages/file are returned after overlap suppression. No migration or re-indexing is needed for this policy.
+
+```sh
+# Include reference/generated content, keeping evidence diversification:
+npm run search:compare -- 19 "authentication" --all
+# Reproduce the original corpus and ranking without diversification:
+npm run search:compare -- 19 "authentication" --raw
+```
+
+See [retrieval evaluation](docs/RETRIEVAL_EVALUATION.md) for actual before/after checks and limitations. Search results are suggestions, not generated answers or proof that a feature exists.
 
 No paid API key is required. Existing retained chunks can be embedded without re-ingesting GitHub. Re-running `embed` resumes missing batches. `EMBED_ON_INGEST=true` optionally indexes after successful worker ingestion. See [local semantic setup and recovery](docs/LOCAL_SEMANTIC_SEARCH.md) for model/context limits, profile handling and connection recovery.
 

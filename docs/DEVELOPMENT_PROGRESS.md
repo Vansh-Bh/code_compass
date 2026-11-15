@@ -4,7 +4,7 @@ Updated 2026-11-15. This file owns implementation history and verification. The 
 
 ## Current state
 
-Discovery, MCP transport, queued ingestion, TS/JS analysis, code relationships, retained content, keyword search and local semantic search are implemented to the limits documented in the audit. Phases 6–8 and 10–12 are unimplemented; Phase 9 has an overview and symbol table only. Retrieval mechanics work, but a real repository comparison showed noisy archived research matches. **Next: retrieval relevance correction, followed by Phase 6 issue intelligence.** The user's no-paid-API preference persists.
+Discovery, MCP transport, queued ingestion, TS/JS analysis, code relationships, retained content, keyword search and local semantic search are implemented to the limits documented in the audit. Phases 6–8 and 10–12 are unimplemented; Phase 9 has an overview and symbol table only. Retrieval mechanics work, but a real repository comparison showed noisy archived research matches. **The bounded retrieval corpus/diversity correction is now delivered; next is Phase 6 issue intelligence.** The user's no-paid-API preference persists.
 
 ## Original audit and completed milestones
 
@@ -87,3 +87,16 @@ Fix demonstrated retrieval noise, then implement independently refreshed issue p
 ### Cleanup verification
 
 Re-ran all 25 unit cases, TypeScript, lint and the Webpack production build successfully. Lint retains the same five baseline warnings. Production smoke check: `/` returns HTTP 307 to `/discover`; discovery returns HTTP 200 with the CodeCompass title. The temporary server was stopped. Missing-argument module/graph diagnostics exit with status 1 and correct usage text. Documentation links, removed-asset references, the environment template's secret patterns, `.gitignore` behavior and `git diff --check` were verified. All 13 original phase documents remain present and unchanged. Database integration tests were not repeated for this documentation/assets/diagnostic cleanup; the last full database suite remains 10 passing cases. Nothing was staged, committed or pushed.
+
+
+## Retrieval corpus and evidence-diversity milestone
+
+Added `lib/retrieval/policy.ts` shared by keyword and semantic queries, with explicit application/documentation/reference/generated labels. Project scope filters recognizable archives/research, licenses/prompts/fixtures and generated files/headers before ranking; all/raw options preserve access to the retained corpus. Query-time filtering avoids a migration or regeneration of existing embeddings. Coverage checks use the selected corpus, so missing excluded vectors do not block project search.
+
+Added bounded candidate overfetch (20 × limit, capped at 500), suppression of overlapping or identical same-file passages and a two-passage/file cap. Higher-ranked evidence wins; symbol evidence breaks equal-score ties. Scores and citations are unchanged. CLI parsing is shared by keyword and comparison commands. `--all` includes all categories with diversification; `--raw` reproduces original corpus/ranking. No blended/hybrid scoring or claim-confidence threshold was added.
+
+Read-only verification on repository 19 used three questions and inspected actual matched code. Archived sign-in HTML disappeared, but game-answer validators still falsely matched sign-in wording; no login implementation was inferred. Attachment storage stayed first with its overlapping duplicate removed. Translation implementation stayed near the top with a duplicate source window removed. Detailed observations and reproduction commands are in [RETRIEVAL_EVALUATION.md](RETRIEVAL_EVALUATION.md). No application records or model configuration changed.
+
+Files changed: both search services, new policy/CLI helpers, search/comparison scripts, retrieval unit and database integration tests, README, local semantic guide, evaluation notes and the three development documents. No schema/dependency changes, commits or pushes. Existing ingestion/embedding behavior and original plans are preserved.
+
+Verification: 28 unit cases and all 11 isolated PostgreSQL/pgvector integration cases passed. The new integration fixture checks JS/SQL category parity, missing excluded-vector behavior, all/raw access, symbol/source overlap suppression and per-file caps. The original exact-evidence test now verifies both diversified evidence and raw symbol access. TypeScript, lint (five existing warnings), documentation links, diff checks and the Webpack production build passed. The temporary database was removed after verification.
