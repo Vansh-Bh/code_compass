@@ -10,6 +10,7 @@ import {
   index,
   customType,
   check,
+  jsonb,
 } from "drizzle-orm/pg-core";
 
 // ── Phase 0: discovered repos cache ──
@@ -48,6 +49,7 @@ export const repos = pgTable(
     name: text("name").notNull(),
     defaultBranch: text("default_branch"),
     analyzedRevision: text("analyzed_revision"),
+    issuesRefreshedAt: timestamp("issues_refreshed_at"),
     license: text("license"),
     stars: integer("stars").notNull().default(0),
     status: text("status").$type<RepoStatus>().notNull().default("pending"),
@@ -212,3 +214,19 @@ export const chunkEmbeddings = pgTable("chunk_embeddings", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("chunk_embeddings_key").on(t.chunkId, t.profile),
   check("chunk_embeddings_dimensions", sql`vector_dims(${t.embedding}) = ${t.dimensions}`)]);
+
+
+export const issues = pgTable("issues", {
+  id: serial("id").primaryKey(),
+  repoId: integer("repo_id").notNull().references(() => repos.id, { onDelete: "cascade" }),
+  number: integer("number").notNull(),
+  title: text("title").notNull(),
+  body: text("body"),
+  labels: jsonb("labels").$type<string[]>().notNull(),
+  // Missing from a complete open-issue refresh does not prove closed vs deleted.
+  state: text("state").$type<"open" | "not_open">().notNull(),
+  clarityScore: integer("clarity_score").notNull(),
+  difficultyScore: integer("difficulty_score").notNull(),
+  signals: jsonb("signals").$type<import("@/lib/scoring/difficulty").DifficultySignals>().notNull(),
+  fetchedAt: timestamp("fetched_at").notNull(),
+}, (t) => [uniqueIndex("issues_repo_number_idx").on(t.repoId, t.number), index("issues_repo_state_idx").on(t.repoId, t.state)]);

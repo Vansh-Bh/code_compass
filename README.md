@@ -1,6 +1,6 @@
 # CodeCompass
 
-CodeCompass helps developers discover open-source repositories, inspect their code structure, and search source/docs with keywords or local embeddings. Issue scoring, issue-to-code mapping, generated explanations, and contribution tracking are future work.
+CodeCompass helps developers discover open-source repositories, inspect their code structure, and search source/docs with keywords or local embeddings. Open issues can be refreshed and sorted using transparent heuristic signals. PR-backed scoring, issue-to-code mapping, generated explanations, and contribution tracking remain future work.
 
 ## Current capabilities
 
@@ -9,6 +9,7 @@ CodeCompass helps developers discover open-source repositories, inspect their co
 - Tree-sitter TS/JS symbol extraction, static code relationships and caller/callee traversal.
 - Retained source/doc chunks with commit SHAs, content hashes and exact line ranges.
 - PostgreSQL keyword search and optional local Ollama semantic search with resumable indexing.
+- Independent GitHub issue refresh, cached open lists and explainable no-LLM difficulty/clarity signals.
 - Versioned SQL upgrades, regression tests and isolated database integration tests.
 
 Search currently runs through terminal commands. Default project scope now excludes recognizable reference/generated content and reduces overlapping passages. Real-repository checks still show unsupported-query false positives; ranking needs broader evaluation before issue mapping. See the [audit](docs/CODEBASE_AUDIT.md), [roadmap](docs/UPDATED_ROADMAP.md) and [progress](docs/DEVELOPMENT_PROGRESS.md).
@@ -119,6 +120,7 @@ No paid API key is required. Existing retained chunks can be embedded without re
 | `GET /api/discover` | Cached discovery results and refresh state |
 | `POST /api/ingest` | Queue `{ "owner": "...", "name": "..." }`; `?force=true` requests re-ingestion |
 | `GET /api/jobs/{id}/status` | Job status and errors |
+| `POST /api/issues/refresh` | Refresh open issues using `{ "owner": "expressjs", "name": "serve-static" }` or a stored `{ "repoId": 19 }` |
 
 ## Project structure
 
@@ -134,6 +136,8 @@ lib/
   graph/               Relationship resolution and traversal
   retrieval/           Source/doc chunking and keyword search
   embeddings/          Local Ollama adapter, indexing and cosine search
+  issues/              MCP issue validation and independent refresh
+  scoring/             Deterministic issue signal scoring
 scripts/               Worker, migration/search commands and diagnostics
 migrations/            Additive versioned SQL upgrades
 tests/                Parser, retrieval, provider and database regressions
@@ -162,3 +166,8 @@ node --import ./scripts/node-register.mjs scripts/reingest.ts owner/name
 ```
 
 The re-ingestion script queues work; keep the worker running separately. Keep `package-lock.json`, migrations, tests, documentation, `AGENTS.md` and `CLAUDE.md` versioned. Credentials, downloaded binaries/models, logs and repository copies stay local under the `.gitignore` rules.
+
+
+## Open issues (Phase 6A)
+
+Run `npm run db:migrate` to apply migration 0003, restart the app, then click **Refresh issues** on a repository page. This works before ingestion: the first successful refresh saves the repository identity and issues without queuing ingestion or generating embeddings. The list shows labels, GitHub links, a last-refresh timestamp, low-confidence difficulty/clarity signals and their reasons. Scores are uncalibrated heuristics; no LLM or paid API is used. The refresh supports up to 1,000 open issues and preserves previous data on failure. See [issue intelligence setup and scoring](docs/ISSUE_INTELLIGENCE.md).

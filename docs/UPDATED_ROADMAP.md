@@ -1,6 +1,6 @@
 # CodeCompass updated roadmap
 
-Updated 2026-11-15. Based on the [codebase audit](CODEBASE_AUDIT.md). The [original Phase 0–12 plans](original-plan/) remain historical intent; this file defines current priorities. Implementation and verification history belong in [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md).
+Updated 2026-11-16. Based on the [codebase audit](CODEBASE_AUDIT.md). The [original Phase 0–12 plans](original-plan/) remain historical intent; this file defines current priorities. Implementation and verification history belong in [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md).
 
 ## Completed foundation
 
@@ -12,6 +12,7 @@ Updated 2026-11-15. Based on the [codebase audit](CODEBASE_AUDIT.md). The [origi
 | Phase 1B reliable ingestion | Queue, separate worker, deduplication, session locks and atomic snapshots | Hung-worker timeout policy, archive budgets and long parsing transactions |
 | Phase 5A keyword retrieval | Retained bounded text, immutable revisions, chunks and search | Corpus classification and relevance tuning |
 | Phase 5B local embeddings | Local Ollama, pgvector, resumable batches, comparison and disconnect/context recovery | Real-repo ranking quality, dedicated embedding-job UI/scheduling |
+| Phase 6A issue intelligence | Validated paginated refresh, cached open lists, independent UI and transparent heuristic signals | PR-backed evidence/calibration, optional local-model clarity, large-repo durable refresh |
 
 No paid API provider is configured. Preserve the user's preference for local/no-paid-API solutions in later phases. Embedding models do not generate issue explanations.
 
@@ -20,7 +21,7 @@ No paid API provider is configured. Preserve the user's preference for local/no-
 | Priority | Work | Dependencies | Acceptance criteria |
 | --- | --- | --- | --- |
 | 1 | Retrieval corpus/diversity correction — implemented and verified | Existing keyword/vector search | Distinguish application code from archived research/generated content; reduce duplicate evidence; inspect a small verified set of repo questions before/after; preserve baseline comparisons and evidence citations |
-| 2 | Phase 6 issue intelligence | Existing MCP/repo tables; validated pagination | Persist and refresh actual open issues independently of code snapshots; handle closed issues; show measurable difficulty signals and reasons in the overview; local clarity scoring requires a separate model decision |
+| 2 | Phase 6A issue snapshots and heuristic signals — implemented; Phase 6B evidence/calibration next | Existing MCP/repo tables; validated pagination | Persist and refresh actual open issues independently of code snapshots; handle closed issues; show measurable difficulty signals and reasons in the overview; local clarity scoring requires a separate model decision |
 | 3 | Remaining graph support, Phase 7 and initial Phase 12 | Relevant retrieval, issues, graph, commit/PR file history | Address module patterns needed by evaluation repos; rank files with separate retrieval/graph/history components; call production ranking on 5–10 verified issue/fix cases with Recall@K, MRR and Precision@K |
 | 4 | Phase 8 explanations | Ranking, retained source, issue/revision identities; local generator | Structured explanation claims cite supplied file/line/commit evidence; reject invalid citations; revision-aware cache and issue detail route |
 | 5 | Phase 9 understanding UI | Retrieval, graph and explanation context | Symbol drill-down, graph exploration, grounded streaming chat and issue onboarding; no duplicated retrieval pipeline |
@@ -40,4 +41,8 @@ No paid API provider is configured. Preserve the user's preference for local/no-
 
 The bounded corpus/diversity correction is delivered: shared query-time categories, project/all/raw modes, overlap suppression and per-file limits. See [before/after checks](RETRIEVAL_EVALUATION.md). Reference noise is removed by default; unsupported queries can still rank unrelated application code. Broader relevance work remains a prerequisite for Phase 7 mapping/Phase 8 explanations.
 
-**Next: Phase 6 issue intelligence**, starting with issue pagination, persistence, independent refresh and measurable scoring. Keep the no-paid-API constraint. Do not introduce explanations, chat or file mapping during that milestone.
+**Phase 6A is delivered:** cursor pagination, validated issue snapshots, independent refresh before or after ingestion, open-list UI and transparent low-confidence heuristic scoring. First refresh can create an identity without an ingestion job; later ingestion reuses it. See [ISSUE_INTELLIGENCE.md](ISSUE_INTELLIGENCE.md) for bounds and deviations from the original LLM design.
+
+Refresh-button regression coverage now includes older/missing props and current-route identities. Actual browser clicks against the production build with isolated local fixtures verified both existing and never-ingested repositories. Preserve this behavior while adding Phase 6B.
+
+**Next: Phase 6B — related-PR changed-file evidence and scoring calibration**, using actual MCP history/file data and a small manually checked issue set. Preserve no-paid-API behavior; local generative clarity scoring is a separate model decision. Do not introduce explanations, chat or file mapping during that milestone.

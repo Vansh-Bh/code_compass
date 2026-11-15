@@ -1,10 +1,10 @@
 # CodeCompass development progress
 
-Updated 2026-11-15. This file owns implementation history and verification. The [audit](CODEBASE_AUDIT.md) owns architecture/gaps; the [roadmap](UPDATED_ROADMAP.md) owns future priorities. Original Phase 0–12 plans remain unchanged in `original-plan/`.
+Updated 2026-11-16. This file owns implementation history and verification. The [audit](CODEBASE_AUDIT.md) owns architecture/gaps; the [roadmap](UPDATED_ROADMAP.md) owns future priorities. Original Phase 0–12 plans remain unchanged in `original-plan/`.
 
 ## Current state
 
-Discovery, MCP transport, queued ingestion, TS/JS analysis, code relationships, retained content, keyword search and local semantic search are implemented to the limits documented in the audit. Phases 6–8 and 10–12 are unimplemented; Phase 9 has an overview and symbol table only. Retrieval mechanics work, but a real repository comparison showed noisy archived research matches. **The bounded retrieval corpus/diversity correction is now delivered; next is Phase 6 issue intelligence.** The user's no-paid-API preference persists.
+Discovery, MCP transport, queued ingestion, TS/JS analysis, code relationships, retained content, keyword search and local semantic search are implemented to the limits documented in the audit. Phase 6A now adds issue refresh and heuristic signals; Phases 7–8 and 10–12 are unimplemented; Phase 9 has an overview and symbol table only. Retrieval mechanics work, but a real repository comparison showed noisy archived research matches. **The bounded retrieval corpus/diversity correction is now delivered; next is Phase 6B PR evidence and scoring calibration.** The user's no-paid-API preference persists.
 
 ## Original audit and completed milestones
 
@@ -49,12 +49,12 @@ The user then completed indexing for a real repository and ran comparison search
 
 ## Verification ledger
 
-Most recent full backend verification before this cleanup:
+Current verification, with earlier specialized checks retained:
 
 | Check | Result |
 | --- | --- |
-| `npm test` | 25 cases passed |
-| Isolated PostgreSQL/pgvector integration | 10 cases passed |
+| `npm test` | 33 cases passed |
+| Isolated PostgreSQL/pgvector integration | 16 cases passed |
 | TypeScript (`--noEmit --incremental false`) | Passed |
 | Grammar compilation | TypeScript, TSX and JavaScript queries compiled |
 | Lint | Passed with five baseline warnings |
@@ -65,7 +65,7 @@ Most recent full backend verification before this cleanup:
 
 The integration suite exercises production ingestion with fixture archive/revision responses, atomic failure rollback, enqueue concurrency, session lock exclusion, unfinished-job recovery, empty replacements, search evidence/identity, vector batch recovery, model/dimension isolation, migration history and forced embedding-session termination. It does not prove real-model ranking quality or hung-worker timeout recovery.
 
-Cleanup-specific results are recorded below after execution. Temporary databases/services used for earlier checks were removed; downloaded Docker images may remain cached. Secrets were never included in documentation or command output.
+Milestone-specific results are recorded below. Temporary databases/services used for checks were removed; downloaded Docker images may remain cached. Secrets were never included in documentation or command output.
 
 ### Reproducing tests
 
@@ -82,7 +82,7 @@ The runner rejects a missing test URL, names without `_test`, and a test databas
 
 ## Remaining work
 
-Fix demonstrated retrieval noise, then implement independently refreshed issue persistence and transparent scoring. Later ranking must combine separate retrieval/graph/history signals and use production-code evaluation. Explanations need validated citations and a local generation-model decision. Deployment still needs bounded archives, hung-worker policy, parser asset tracing, structured parse diagnostics, large-repo transaction tuning and CI. Do not introduce paid API dependencies without changing the user's stated preference.
+Next implement Phase 6B related-PR changed-file evidence and scoring calibration. Corpus/diversity filtering and independently refreshed issue persistence with transparent heuristic scoring are delivered. Unsupported retrieval queries can still return unrelated application code, so later ranking must combine separate retrieval/graph/history signals and use production-code evaluation. Explanations need validated citations and a local generation-model decision. Deployment still needs bounded archives, hung-worker policy, parser asset tracing, structured parse diagnostics, large-repo transaction tuning and CI. Do not introduce paid API dependencies without changing the user's stated preference.
 
 ### Cleanup verification
 
@@ -100,3 +100,30 @@ Read-only verification on repository 19 used three questions and inspected actua
 Files changed: both search services, new policy/CLI helpers, search/comparison scripts, retrieval unit and database integration tests, README, local semantic guide, evaluation notes and the three development documents. No schema/dependency changes, commits or pushes. Existing ingestion/embedding behavior and original plans are preserved.
 
 Verification: 28 unit cases and all 11 isolated PostgreSQL/pgvector integration cases passed. The new integration fixture checks JS/SQL category parity, missing excluded-vector behavior, all/raw access, symbol/source overlap suppression and per-file caps. The original exact-evidence test now verifies both diversified evidence and raw symbol access. TypeScript, lint (five existing warnings), documentation links, diff checks and the Webpack production build passed. The temporary database was removed after verification.
+
+
+## Phase 6A — independent issue snapshots and signals
+
+Implemented validated GitHub MCP pagination, string/object/node label normalization, issue persistence/upsert and independent refresh. Migration 0003 adds `issues` and a successful-refresh timestamp. Refresh serializes per repository, fetches all bounded pages before replacement, checks total/cursor consistency, preserves previous rows/time on failure, and marks absent records `not_open`. Reopened issue numbers retain row identity. It does not change analysis jobs, source snapshots or embeddings.
+
+Repository pages now show an issue section even when source analysis is not ready: never-fetched/empty/refresh/error states, top 100 of the cached open count, labels, body previews, GitHub links and expandable heuristic reasons. Phase 6A uses deterministic `heuristic-v1` scores and low confidence throughout; no LLM, paid API or fabricated past-PR evidence. The original phase remains partial until PR-backed scoring/calibration is addressed. [ISSUE_INTELLIGENCE.md](ISSUE_INTELLIGENCE.md) defines formulas and API limits.
+
+Live verification found the installed MCP server sometimes returns string labels; the adapter now handles this format as well as object/node lists. A complete real MCP refresh for public `expressjs/serve-static` stored ten open issues only in a disposable database. The MCP binary printed an upstream stdin-close warning during shutdown; the completed refresh and parent process succeeded. No application schema/data was migrated automatically.
+
+Refresh is synchronous (up to ten pages/1,000 issues, 90-second processing budget plus connection/request completion, 20-second per issue-tool timeout and 120-second route duration). It holds a transaction while fetching. Durable issue jobs, large-repo pagination UI, PR-backed file signals and calibrated/local-model clarity assessment remain later work.
+
+Files: schema and MCP client, new issue adapter/refresh service and deterministic scorer, migration 0003, refresh API, repository issue components, unit/integration coverage, package scripts, README and these development documents. No dependency changes, commits or pushes. Exact next stage: Phase 6B related-PR changed-file evidence and scoring calibration.
+
+Phase 6A verification: 31 unit cases and 14 isolated PostgreSQL/pgvector integration cases passed. Tests cover cursor following, stable row identity/reopening, missing/empty lists, provider/partial/cursor/page-cap failures, concurrent refresh exclusion, invalid/missing repo requests and the successful HTTP path. TypeScript, lint (five baseline warnings), documentation links, diff checks and the Webpack production build passed. A production server against the disposable database rendered real fetched issue cards and rejected an invalid refresh with HTTP 400. Temporary server/database removed after verification. User application migrations remain pending; run `npm run db:migrate` before starting the new version.
+
+### Pre-ingestion issue visibility correction
+
+The initial Phase 6A page gated its issue section on a `repos` row, which was previously created only by ingestion. The issue section now renders for never-ingested repositories too. Its refresh button submits owner/name; the API validates and normalizes them and creates a repository identity within the successful refresh transaction. Failed refreshes roll back new identities. Existing ID-based refresh remains supported. Identity creation shares ingestion's advisory lock and case-insensitive lookup, avoiding duplicate rows or unintended ingestion jobs. The page keeps **Ingest this repo** visible for an issue-only identity; ingestion later reuses that identity and retains its issues. Page GETs remain read-only. No additional schema migration or dependency was needed.
+
+Verification: 31 unit and 16 isolated database integration cases passed, including first refresh without source/job rows, subsequent ingestion preserving identity/issues, first-refresh rollback, shared-lock exclusion and malformed/ambiguous API identities. TypeScript, lint (five existing warnings) and the Webpack production build passed. HTTP smoke checks against a disposable database verified the unregistered page, read-only GET, cached issue cards with the ingestion action still visible, mixed-case repository lookup and invalid-identity rejection. The smoke fixture simulated a saved snapshot; the database tests exercised the actual POST/service with mocked MCP responses. No application data changed, and nothing was staged, committed or pushed. Next stage remains Phase 6B.
+
+### Refresh button identity correction (2026-11-16)
+
+The user reported `Valid owner and name are required` across repository pages. This is an identifier-validation error, before GitHub is called. The previous button depended entirely on owner/name props after its earlier ID-only contract changed; it had no fallback if those props were absent. The exact failing browser payload was not captured. The button now receives the stored repository ID as well as owner/name, uses the ID for known repositories and reads the current dynamic route for never-ingested repositories or missing older props. A shared client request builder normalizes names, rejects missing identities before fetching and uses the current route if it disagrees with old page props. Non-JSON HTTP errors now display a retry message instead of a JSON parsing exception. The API still accepts one identity form per request.
+
+Verification: 33 unit tests and 16 isolated database integration tests passed. New checks cover ID-only/absent props, route normalization, navigation with old props and missing/invalid identities; the production POST path accepts both builder outputs. TypeScript, lint (five baseline warnings), diff checks and the Webpack production build passed. Actual Firefox clicks against the production build, a disposable database and a local MCP fixture returned HTTP 200 for both a known repository (ID payload) and a never-ingested repository (owner/name payload), rendered the fetched issue and retained the ingestion action. These browser checks used fixture issues, not live GitHub data. Read-only inspection confirmed application issue schema was already present; no application records or credentials were modified. No additional migration, dependencies, commits or pushes. Next remains Phase 6B.

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { config } from "dotenv";
 import * as tar from "tar";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, and } from "drizzle-orm";
 
 config({ path: ".env.local", quiet: true });
 const testUrl = process.env.TEST_DATABASE_URL;
@@ -308,7 +308,7 @@ test("migration command records upgrades once and rolls back failed SQL with its
     await runMigrations(client, path.resolve("migrations"), (line) => log.push(line));
     assert(log.includes("Database is up to date."));
     const rows = await client.query("SELECT name FROM codecompass_migrations ORDER BY name");
-    assert.deepEqual(rows.rows.map((r) => r.name), ["0001_retrieval.sql", "0002_embeddings.sql"]);
+    assert.deepEqual(rows.rows.map((r) => r.name), ["0001_retrieval.sql", "0002_embeddings.sql", "0003_issues.sql"]);
     const file = path.join(dir, "9999_failure.sql");
     await fs.writeFile(file, "BEGIN; CREATE TABLE migration_rollback_probe(id integer); SELECT * FROM codecompass_nonexistent_table; COMMIT;");
     await assert.rejects(runMigrations(client, dir, () => {}), /Migration failed/);
@@ -407,4 +407,142 @@ test("project search excludes reference/generated content, diversifies evidence 
   const parity = await db.execute(sql`SELECT f.path,f.classification,c.content,${corpusExpression} AS corpus
     FROM chunks c JOIN repo_files f ON f.id=c.file_id WHERE c.repo_id=${repo.id}`);
   for (const row of parity.rows) assert.equal(row.corpus, classifyCorpus(String(row.path), String(row.classification), String(row.content)));
+});
+
+
+test("issue refresh paginates, upserts and removes missing open issues without touching analysis", async (t) => {
+  const { issues } = await import("../lib/db/schema");
+  const { github } = await import("../lib/mcp/github-client");
+  const { refreshIssues } = await import("../lib/issues/refresh");
+  const { repo } = await jobFor("issues");
+  const item = (number: number, title = "Fix docs") => ({ number, title, body: "Steps to reproduce: expected docs, actual typo in README.md", state: "open" as const, labels: [{ name: "good first issue" }] });
+  const calls: (string | undefined)[] = [];
+  t.mock.method(github, "getIssues", async (_owner: string, _name: string, opts: { after?: string }) => {
+    calls.push(opts.after);
+    return opts.after ? { issues: [item(2)], totalCount: 2, pageInfo: { hasNextPage: false, endCursor: null } }
+      : { issues: [item(1)], totalCount: 2, pageInfo: { hasNextPage: true, endCursor: "next" } };
+  });
+  assert.equal((await refreshIssues(repo.id)).openCount, 2);
+  assert.deepEqual(calls, [undefined, "next"]);
+  const saved = await db.select().from(issues).where(eq(issues.repoId, repo.id));
+  assert.equal(saved.length, 2);
+  assert.equal(saved[0].signals.version, "heuristic-v1");
+  const fetch = t.mock.method(github, "getIssues", async () => ({ issues: [item(2, "Updated title")], totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null } }));
+  await refreshIssues(repo.id);
+  const updated = await db.select().from(issues).where(eq(issues.repoId, repo.id));
+  assert.equal(updated.find((r) => r.number === 1)!.state, "not_open");
+  assert.equal(updated.find((r) => r.number === 2)!.title, "Updated title");
+  assert.equal(updated.find((r) => r.number === 2)!.id, saved.find((r) => r.number === 2)!.id);
+  fetch.mock.mockImplementation(async () => ({ issues: [], totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null } }));
+  await refreshIssues(repo.id);
+  assert((await db.select().from(issues).where(eq(issues.repoId, repo.id))).every((r) => r.state === "not_open"));
+  const [unchanged] = await db.select().from(repos).where(eq(repos.id, repo.id));
+  assert.equal(unchanged.status, "pending"); assert(unchanged.issuesRefreshedAt);
+  fetch.mock.mockImplementation(async () => ({ issues: [item(1)], totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null } }));
+  const { POST } = await import("../app/api/issues/refresh/route");
+  const response = await POST(new Request("http://localhost/api/issues/refresh", { method: "POST", body: JSON.stringify({ repoId: repo.id }) }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).openCount, 1);
+  const [reopened] = await db.select().from(issues).where(and(eq(issues.repoId, repo.id), eq(issues.number, 1)));
+  assert.equal(reopened.state, "open"); assert.equal(reopened.id, saved.find((r) => r.number === 1)!.id);
+});
+
+test("failed or incomplete issue refresh preserves rows/timestamp and excludes concurrent refresh", async (t) => {
+  const { issues } = await import("../lib/db/schema");
+  const { github } = await import("../lib/mcp/github-client");
+  const { refreshIssues } = await import("../lib/issues/refresh");
+  const { repo } = await jobFor("issue-failure");
+  const item = { number: 1, title: "Original", body: null, state: "open" as const, labels: [] };
+  const fetch = t.mock.method(github, "getIssues", async () => ({ issues: [item], totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null } }));
+  await refreshIssues(repo.id);
+  const [before] = await db.select().from(repos).where(eq(repos.id, repo.id));
+  fetch.mock.mockImplementation(async () => { throw new Error("provider unavailable"); });
+  await assert.rejects(refreshIssues(repo.id), /provider unavailable/);
+  fetch.mock.mockImplementation(async () => ({ issues: [], totalCount: 4, pageInfo: { hasNextPage: false, endCursor: null } }));
+  await assert.rejects(refreshIssues(repo.id), /incomplete issue list/);
+  fetch.mock.mockImplementation(async () => ({ issues: [item], totalCount: 4, pageInfo: { hasNextPage: true, endCursor: "loop" } }));
+  await assert.rejects(refreshIssues(repo.id), /did not advance/);
+  let cursorNumber = 0;
+  fetch.mock.mockImplementation(async () => ({ issues: [{ ...item, number: ++cursorNumber }], totalCount: 20,
+    pageInfo: { hasNextPage: true, endCursor: String(cursorNumber) } }));
+  await assert.rejects(refreshIssues(repo.id), /refresh limit/);
+  assert.equal((await db.select().from(issues).where(eq(issues.repoId, repo.id)))[0].title, "Original");
+  assert.equal((await db.select().from(repos).where(eq(repos.id, repo.id)))[0].issuesRefreshedAt!.toISOString(), before.issuesRefreshedAt!.toISOString());
+  const lock = await db.$client.connect();
+  try {
+    await lock.query("SELECT pg_advisory_lock(73424, $1)", [repo.id]);
+    await assert.rejects(refreshIssues(repo.id), (error: unknown) => (error as { status: number }).status === 409);
+  } finally { await lock.query("SELECT pg_advisory_unlock(73424, $1)", [repo.id]); lock.release(); }
+});
+
+test("issues can be refreshed before ingestion and ingestion reuses their repository", async (t) => {
+  const { issues } = await import("../lib/db/schema");
+  const { github } = await import("../lib/mcp/github-client");
+  const { POST } = await import("../app/api/issues/refresh/route");
+  const { enqueueIngestion } = await import("../lib/ingest/queue");
+  const { issueRefreshRequest } = await import("../lib/issues/request");
+  t.mock.method(github, "getIssues", async (requestedOwner: string, name: string) => {
+    assert.equal(requestedOwner, owner); assert.equal(name, "before-ingestion");
+    return { issues: [{ number: 7, title: "Fix first issue", body: null, state: "open", labels: [] }],
+      totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null } };
+  });
+  const response = await POST(new Request("http://localhost/api/issues/refresh", { method: "POST",
+    body: JSON.stringify({ owner: ` ${owner.toUpperCase()} `, name: " Before-Ingestion " }) }));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.openCount, 1);
+  const [repo] = await db.select().from(repos).where(eq(repos.id, result.repoId));
+  assert.equal(repo.status, "pending"); assert.equal(repo.analyzedRevision, null);
+  assert(repo.issuesRefreshedAt);
+  assert.deepEqual(await db.select().from(jobs).where(eq(jobs.repoId, repo.id)), []);
+  assert.deepEqual(await db.select().from(repoFiles).where(eq(repoFiles.repoId, repo.id)), []);
+  const [saved] = await db.select().from(issues).where(eq(issues.repoId, repo.id));
+  assert.equal(saved.number, 7);
+
+  const queued = await enqueueIngestion(owner.toUpperCase(), "BEFORE-INGESTION");
+  assert.equal(queued.repo.id, repo.id); assert.equal(queued.skipped, false); assert(queued.job);
+  await archiveOf({ "main.ts": "export function ready() { return true; }" });
+  await runIngestion(queued.job.id);
+  const [ready] = await db.select().from(repos).where(eq(repos.id, repo.id));
+  assert.equal(ready.status, "ready");
+  assert.equal(ready.issuesRefreshedAt!.toISOString(), repo.issuesRefreshedAt!.toISOString());
+  assert.equal((await db.select().from(issues).where(eq(issues.repoId, repo.id)))[0].id, saved.id);
+  const refreshed = await POST(new Request("http://localhost/api/issues/refresh", { method: "POST",
+    body: JSON.stringify(issueRefreshRequest({ repoId: repo.id }, {})) }));
+  assert.equal(refreshed.status, 200); assert.equal((await refreshed.json()).repoId, repo.id);
+  assert.equal((await db.select().from(repos).where(eq(repos.id, repo.id)))[0].status, "ready");
+  const fromRoute = await POST(new Request("http://localhost/api/issues/refresh", { method: "POST",
+    body: JSON.stringify(issueRefreshRequest({}, { owner, name: "before-ingestion" })) }));
+  assert.equal(fromRoute.status, 200); assert.equal((await fromRoute.json()).repoId, repo.id);
+});
+
+test("pre-ingestion issue refresh rolls back new identities on failure and respects the enqueue lock", async (t) => {
+  const { github } = await import("../lib/mcp/github-client");
+  const { refreshIssues } = await import("../lib/issues/refresh");
+  const fetch = t.mock.method(github, "getIssues", async () => { throw new Error("provider unavailable"); });
+  const target = { owner, name: "before-failure" };
+  await assert.rejects(refreshIssues(target), /provider unavailable/);
+  const findRepo = () => db.select().from(repos).where(and(eq(repos.owner, owner), eq(repos.name, target.name)));
+  assert.deepEqual(await findRepo(), []);
+  fetch.mock.mockImplementation(async () => ({ issues: [], totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null } }));
+  const lock = await db.$client.connect();
+  try {
+    await lock.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [`${owner}/${target.name}`]);
+    await assert.rejects(refreshIssues(target), (error: unknown) => (error as { status: number }).status === 409);
+    assert.deepEqual(await findRepo(), []);
+  } finally {
+    await lock.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [`${owner}/${target.name}`]); lock.release();
+  }
+  assert.equal((await refreshIssues(target)).openCount, 0);
+  assert((await findRepo())[0].issuesRefreshedAt);
+});
+
+test("issue HTTP route validates input and reports missing repositories", async () => {
+  const { POST } = await import("../app/api/issues/refresh/route");
+  for (const body of ["{", ...[null, [], {}, { repoId: "19" }, { repoId: -1 }, { owner },
+    { owner, name: "../bad" }, { owner: "/bad", name: "repo" }, { owner, name: ".." },
+    { owner, name: "repo", repoId: 1 }].map((value) => JSON.stringify(value))]) {
+    assert.equal((await POST(new Request("http://localhost/api/issues/refresh", { method: "POST", body }))).status, 400);
+  }
+  assert.equal((await POST(new Request("http://localhost/api/issues/refresh", { method: "POST", body: JSON.stringify({ repoId: 2147483647 }) }))).status, 404);
 });

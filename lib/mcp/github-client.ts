@@ -1,5 +1,6 @@
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
+import { parseIssuePage, type IssuePage } from "@/lib/issues/types";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -32,13 +33,7 @@ export interface RepoSearchItem {
   license: { spdx_id: string } | null;
 }
 
-export interface IssueItem {
-  number: number;
-  title: string;
-  state: string | null;
-  body: string | null;
-  labels?: Array<{ name: string }>;
-}
+export type IssueItem = IssuePage["issues"][number];
 
 export interface PullRequestItem {
   number: number;
@@ -185,11 +180,12 @@ export class GitHubMCPClient {
    */
   private async callTool<T>(
     name: string,
-    args: Record<string, unknown>
+    args: Record<string, unknown>,
+    timeout = 60000
   ): Promise<T> {
     await this.ready();
     this.log(name, JSON.stringify(args));
-    const result = await this.client!.callTool({ name, arguments: args });
+    const result = await this.client!.callTool({ name, arguments: args }, undefined, { timeout });
     const content = result.content as Array<{ type: string; text?: string }>;
     const text = content
       .map((block) => (block.type === "text" && block.text ? block.text : ""))
@@ -261,7 +257,7 @@ export class GitHubMCPClient {
       orderBy?: string;
       direction?: string;
     } = {}
-  ): Promise<{ issues: IssueItem[]; totalCount: number }> {
+  ): Promise<IssuePage> {
     const args: Record<string, unknown> = { owner, repo };
     if (opts.state) args.state = opts.state;
     if (opts.labels?.length) args.labels = opts.labels;
@@ -270,15 +266,7 @@ export class GitHubMCPClient {
     if (opts.orderBy) args.orderBy = opts.orderBy;
     if (opts.direction) args.direction = opts.direction;
 
-    const res = await this.callTool<{
-      issues?: IssueItem[];
-      totalCount?: number;
-    }>("list_issues", args);
-    const issues = res.issues ?? [];
-    return {
-      issues,
-      totalCount: res.totalCount ?? issues.length,
-    };
+    return parseIssuePage(await this.callTool<unknown>("list_issues", args, 20000));
   }
 
   /**

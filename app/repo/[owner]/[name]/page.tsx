@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { repos, repoFiles, jobs, symbols, discoveredRepos } from "@/lib/db/schema";
 import { IngestButton } from "./IngestButton";
+import { IssuesSection } from "./IssuesSection";
 import { JobPoller } from "./JobPoller";
 import { eq, and } from "drizzle-orm";
 
@@ -17,8 +18,14 @@ export default async function RepoPage({
   const [repo] = await db
     .select()
     .from(repos)
-    .where(sql`${repos.owner} = ${cleanOwner} AND ${repos.name} = ${cleanName}`)
+    .where(sql`lower(${repos.owner}) = ${cleanOwner.toLowerCase()} AND lower(${repos.name}) = ${cleanName.toLowerCase()}`)
     .limit(1);
+
+  const [latestJob] = repo && ["pending", "processing"].includes(repo.status)
+    ? await db.select({ id: jobs.id }).from(jobs)
+      .where(and(eq(jobs.repoId, repo.id), eq(jobs.type, "ingest")))
+      .orderBy(sql`${jobs.id} desc`).limit(1)
+    : [];
 
   return (
     <main className="max-w-4xl mx-auto px-4 py-10">
@@ -26,7 +33,7 @@ export default async function RepoPage({
         {cleanOwner}/{cleanName}
       </h1>
 
-      {!repo ? (
+      {!repo || (repo.status === "pending" && !latestJob) ? (
         <div className="mt-8 space-y-4">
           <p className="text-muted-foreground">
             This repository hasn&apos;t been ingested yet. Trigger ingestion to
@@ -50,24 +57,13 @@ export default async function RepoPage({
         <div className="mt-8">
           <Badge status={repo.status} />
           <div className="mt-4">
-            <LatestJobPoller repoId={repo.id} />
+            {latestJob && <JobPoller jobId={latestJob.id} />}
           </div>
         </div>
       )}
+      <IssuesSection repo={repo} owner={cleanOwner} name={cleanName} />
     </main>
   );
-}
-
-async function LatestJobPoller({ repoId }: { repoId: number }) {
-  const [job] = await db
-    .select({ id: jobs.id, status: jobs.status })
-    .from(jobs)
-    .where(sql`${jobs.repoId} = ${repoId}`)
-    .orderBy(sql`${jobs.id} desc`)
-    .limit(1);
-
-  if (!job) return null;
-  return <JobPoller jobId={job.id} />;
 }
 
 function Badge({ status }: { status: string }) {

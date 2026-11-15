@@ -2,6 +2,8 @@
 
 Audit date: 2026-11-15. Scope: all 13 documents in `original-plan/`, application and library source, scripts, configuration, and read-only inspection of the configured PostgreSQL database. This document distinguishes code presence from verified behavior. The working tree already contained Phase 4 changes before this session; those are part of the baseline, not new session work.
 
+Latest correction: 2026-11-16. Issue refresh now retains stored repository IDs and derives owner/name from the current route when needed, covering older/missing button props. Real browser clicks against isolated fixtures verified both identity forms; see the [verification history](DEVELOPMENT_PROGRESS.md).
+
 ## Original audit baseline — historical
 
 - Next.js 16.3.5 App Router / React 19 / TypeScript, Tailwind and shadcn/Base UI. `/` and layout metadata still contain starter content. `/discover` is a client-rendered card grid; `/repo/[owner]/[name]` uses server queries and client ingestion/polling controls.
@@ -62,7 +64,8 @@ The baseline above records the state before the follow-up milestones; it is not 
 | 3 | Substantial TS/JS support | More syntax/languages and structured parse diagnostics |
 | 4 | Phase 4A delivered; full graph partial | Barrel exports, tsconfig aliases, CommonJS, complete binding/type analysis |
 | 5 | Keyword/local semantic search and corpus/diversity policy implemented | Unsupported queries, ranking tuning and broader evaluation; no search UI |
-| 6–8 | Not implemented | Issue persistence/scoring, ranking/history signals, explanations/caching |
+| 6 | Phase 6A implemented | PR-history file signals, score calibration and optional local-model clarity scoring |
+| 7–8 | Not implemented | Ranking/history signals and explanations/caching |
 | 9 | Overview/symbol-table foundation | Drill-down, graph UI, chat and onboarding |
 | 10–12 | Not implemented | Identity, tracking, personalization and production ranking evaluation |
 
@@ -71,3 +74,8 @@ Initial real-repository comparison ranked archived research HTML, license text a
 Authentication/user isolation, CI automation, archive budgets, standalone parser-asset tracing and large-repository performance remain incomplete. No paid LLM integration is configured. The homepage/assets, environment template, diagnostics and duplicated documentation were cleaned up for repository review. Original plans and shared agent instructions remain versioned.
 
 For milestone history, runtime fixes and test results, see [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md). For priorities/acceptance criteria, see [UPDATED_ROADMAP.md](UPDATED_ROADMAP.md); local model setup is in [LOCAL_SEMANTIC_SEARCH.md](LOCAL_SEMANTIC_SEARCH.md).
+
+
+## Phase 6A architecture update
+
+Added `issues`, `repos.issues_refreshed_at` and additive migration 0003. A validated MCP adapter preserves cursor metadata and normalizes state/label shapes; `POST /api/issues/refresh` commits a complete bounded open snapshot independently of source ingestion. Owner/name refresh supports never-ingested repositories, creates only an identity on success, and shares the case-insensitive creation lock with ingestion. Repository pages always show the issue section and retain the ingestion action for identities without jobs. Missing open issues become `not_open` rather than fabricating a closed state. Repository pages show cached issues, refresh/error/empty states, labels, GitHub links and stored heuristic reasons. Scores use text structure/labels and explicitly low confidence; original LLM clarity and PR-backed file-count signals are deferred. No paid provider was added. Refresh is synchronous and holds a database transaction during bounded pagination; a durable issue worker remains operational follow-up. See [the issue contract](ISSUE_INTELLIGENCE.md) and [progress](DEVELOPMENT_PROGRESS.md).
