@@ -1,105 +1,153 @@
 # CodeCompass
 
-Navigate the open source landscape. CodeCompass helps developers find repositories worth contributing to, using contribution-readiness signals like `good first issue` labels and `CONTRIBUTING.md` guides.
+CodeCompass helps developers discover open-source repositories, inspect their code structure, and search source/docs with keywords or local embeddings. Issue scoring, issue-to-code mapping, generated explanations, and contribution tracking are future work.
 
-## Phases
+## Current capabilities
 
-| Phase | Name | Status |
-|---|---|---|
-| 0 | Cold-start Discovery | ✅ Done |
-| 1 | Single-Repo Ingestion | ✅ Done |
-| 2 | MCP Transport Layer | ✅ Done |
+- GitHub repository discovery with contribution signals and an hourly cache.
+- Queued ingestion with a separate worker, repository locking, restart recovery and atomic analysis replacement.
+- Tree-sitter TS/JS symbol extraction, static code relationships and caller/callee traversal.
+- Retained source/doc chunks with commit SHAs, content hashes and exact line ranges.
+- PostgreSQL keyword search and optional local Ollama semantic search with resumable indexing.
+- Versioned SQL upgrades, regression tests and isolated database integration tests.
 
-### Phase 0 — Cold-start Discovery
-A landing list of repos worth contributing to, using cheap heuristics only. Searches GitHub for repos with `good first issue` / `help wanted` signals, checks each candidate, and caches the list in Postgres for 1 hour before re-fetching.
-
-### Phase 1 — Single-Repo Ingestion
-Paste (or click into) a repo → downloads a tarball, classifies every file, and shows the classification breakdown. Builds the `repos` / `repo_files` / `jobs` foundation that later phases hang off.
-
-### Phase 2 — MCP Transport Layer
-All GitHub API calls now route through the official [GitHub MCP Server](https://github.com/github/github-mcp-server) via the Model Context Protocol. A singleton client (`lib/mcp/github-client.ts`) spawns the MCP server once over stdio and exposes typed wrappers for each tool. No downstream schema, route, or UI changes — purely a transport swap.
+Search currently runs through terminal commands. Real-repository results revealed noisy research/archive matches, so retrieval relevance needs improvement before it is used for issue mapping. See the [audit](docs/CODEBASE_AUDIT.md), [roadmap](docs/UPDATED_ROADMAP.md) and [progress](docs/DEVELOPMENT_PROGRESS.md).
 
 ## Setup
 
-### 1. Environment
+Requires Node.js 24+, npm, a PostgreSQL database with pgvector available, and a GitHub token. The worker/migration/indexer connection must use direct PostgreSQL or session pooling; transaction pooling cannot preserve session advisory locks. Ollama is optional for keyword-only use.
 
-Copy `.env.local.example` to `.env.local` and fill in the values:
+### Environment and dependencies
 
-```bash
+```sh
+npm ci
 cp .env.local.example .env.local
 ```
 
-- **`DATABASE_URL`** — a Postgres connection string (Neon, Supabase, or local). Get a free one at [neon.tech](https://neon.tech).
-- **`GITHUB_TOKEN`** — a GitHub PAT with `public_repo` scope ([create one here](https://github.com/settings/tokens)). Raises the API rate limit from 60/hr to 5,000/hr and is passed to the MCP server as `GITHUB_PERSONAL_ACCESS_TOKEN`.
+Replace the database/token placeholders in `.env.local`. `GITHUB_TOKEN` is passed to the GitHub MCP server as `GITHUB_PERSONAL_ACCESS_TOKEN`; use a token with read access to the repositories you want to analyze. Keep credentials and `.env.local` out of Git.
 
-### 2. GitHub MCP Server (Phase 2)
+### GitHub MCP server
 
-All GitHub calls go through the official GitHub MCP Server. The app auto-detects how to spawn it:
-
-```bash
-# Preferred: download the standalone binary into ./bin
-scripts/download-github-mcp-server.sh
+```sh
+bash scripts/download-github-mcp-server.sh
 ```
 
-If the binary isn't present, the client falls back to `docker run -i --rm ghcr.io/github/github-mcp-server` (Docker daemon required). Override the spawn command yourself with `GITHUB_MCP_COMMAND` / `GITHUB_MCP_ARGS` (or `GITHUB_MCP_BINARY` / `GITHUB_MCP_LOG_FILE` for the default suite) — see `.env.local.example`.
+The app detects the downloaded `bin/github-mcp-server`, or falls back to Docker if the binary is missing. Command overrides are documented in the environment template. Runtime MCP logs are local and ignored by Git. GitHub searches, issue/PR listing and contribution-guide checks use MCP; archives, pinned commit lookup and a metadata fallback use REST.
 
-Verify the wiring by running the server and hitting `/discover`: every MCP tool call is logged to `.runtime/github-mcp-commands.log`.
+### Database: new installation
 
-### 3. Push the database schema
+First run this in your database provider's SQL editor:
 
-```bash
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
+Then initialize the current schema and record the additive upgrades:
+
+```sh
 npx drizzle-kit push
+npm run db:migrate
 ```
 
-(Load `.env.local` first if your shell doesn't pick it up: `dotenv -e .env.local -- npx drizzle-kit push`.)
+`drizzle.config.ts` loads `.env.local`. The base schema must exist before `db:migrate`; migration 0001 upgrades existing tables rather than bootstrapping them. If your database host cannot provide pgvector, the current full schema cannot be initialized there.
 
-### 4. Run the dev server
+### Database: existing installation
 
-```bash
+Stop the old worker, then run:
+
+```sh
+npm run db:migrate
+```
+
+This loads `.env.local`, applies pending SQL files in `migrations/`, and records their checksums in `codecompass_migrations`. Reruns skip recorded files; editing an applied file is rejected. SQL and its history entry commit together. Existing manually applied additive migrations can be recorded on the first run. Review changes before using `drizzle-kit push` against an existing database.
+
+### Run the app and worker
+
+In separate project terminals:
+
+```sh
 npm run dev
 ```
 
-## Using it
-
-- **`/discover`** — the Phase 0 repo list. Data refreshes from GitHub at most once per hour. Each card has an **Ingest** button.
-- **`/repo/{owner}/{name}`** — Phase 1 repo detail. If not ingested yet, hit **Ingest this repo**; it downloads the repo, classifies every file, and shows a breakdown (source / test / doc / config counts and sizes).
-- **`/api/ingest`** (POST `{ "owner": "...", "name": "..." }`) — programmatic ingestion.
-- **`/api/jobs/{id}/status`** (GET) — poll job progress.
-
-## Project Structure
-
+```sh
+npm run worker
 ```
+
+Visit `http://localhost:3000`; `/` redirects to `/discover`. Open a repository and click **Ingest** or **Re-ingest**. The API returns HTTP 202 for active jobs; the worker fetches metadata and builds the snapshot. `npm run worker -- --once` scans unfinished jobs once and exits. Use a supervised worker process in production.
+
+## Search
+
+Find your repository ID in the database SQL editor:
+
+```sql
+SELECT id, owner, name FROM repos;
+```
+
+For example, if its ID is `19`:
+
+```sh
+npm run search -- 19 "authentication"
+```
+
+For optional semantic search, install/start [Ollama](https://ollama.com/download), then:
+
+```sh
+ollama pull nomic-embed-text
+npm run embed -- 19
+npm run search:compare -- 19 "how does a user sign in"
+```
+
+No paid API key is required. Existing retained chunks can be embedded without re-ingesting GitHub. Re-running `embed` resumes missing batches. `EMBED_ON_INGEST=true` optionally indexes after successful worker ingestion. See [local semantic setup and recovery](docs/LOCAL_SEMANTIC_SEARCH.md) for model/context limits, profile handling and connection recovery.
+
+## Pages and API
+
+| Entry point | Purpose |
+| --- | --- |
+| `/discover` | Repository cards and contribution signals |
+| `/repo/{owner}/{name}` | Analysis status, file breakdown and first 100 symbols |
+| `GET /api/discover` | Cached discovery results and refresh state |
+| `POST /api/ingest` | Queue `{ "owner": "...", "name": "..." }`; `?force=true` requests re-ingestion |
+| `GET /api/jobs/{id}/status` | Job status and errors |
+
+## Project structure
+
+```text
+app/                   Next.js pages, ingestion controls and API handlers
+components/ui/         Shared UI components
 lib/
-  db/
-    schema.ts          # Drizzle table definitions (discovered_repos, repos, repo_files, jobs)
-    client.ts          # pg Pool + Drizzle client
-  mcp/
-    github-client.ts   # Phase 2: singleton GitHub MCP client (spawns the server once)
-  github/
-    discover.ts        # Phase 0: repo discovery, now via MCP tool calls
-  ingest/
-    classify.ts        # Phase 1: path/extension file classification
-    pipeline.ts        # Phase 1: tarball download → extract → classify → persist
-app/
-  api/
-    discover/          # GET /api/discover
-    ingest/            # POST /api/ingest
-    jobs/[id]/status/  # GET /api/jobs/[id]/status
-  discover/            # /discover — repo card grid (+ IngestChip)
-  repo/[owner]/[name]/ # /repo/{owner}/{name} — detail page, IngestButton, JobPoller
-  page.tsx             # Landing page
-scripts/
-  download-github-mcp-server.sh  # Phase 2: fetch + verify the MCP binary
-drizzle.config.ts
+  db/                  Schema, PostgreSQL pool and migration runner
+  github/              Discovery/cache logic
+  mcp/                 GitHub MCP transport and wrappers
+  ingest/              Classification, queue and atomic snapshot pipeline
+  parser/queries/      Tree-sitter symbol and relationship queries
+  graph/               Relationship resolution and traversal
+  retrieval/           Source/doc chunking and keyword search
+  embeddings/          Local Ollama adapter, indexing and cosine search
+scripts/               Worker, migration/search commands and diagnostics
+migrations/            Additive versioned SQL upgrades
+tests/                Parser, retrieval, provider and database regressions
+docs/                 Architecture audit, roadmap, progress and setup
+  original-plan/       Unmodified historical Phase 0–12 plans
 ```
 
-## Tech Stack
+## Verification and diagnostics
 
-- **Next.js 16** (App Router, TypeScript, Turbopack)
-- **Tailwind CSS** + **shadcn/ui**
-- **Drizzle ORM** + **PostgreSQL** (Neon)
-- **GitHub MCP Server** via **@modelcontextprotocol/sdk** (search, issues, PRs, file contents, metadata — Phase 2)
+```sh
+npm test
+npm run lint
+npx tsc --noEmit --incremental false
+npm run build
+```
 
-## Next Up
+The default Turbopack build hit a worker-port restriction in the development execution environment. `npm run build -- --webpack` passed; the default bundler configuration has not been changed. Database tests require an isolated database: [test setup](docs/DEVELOPMENT_PROGRESS.md#reproducing-tests).
 
-Phase 3 — deeper repo analysis / qualification scoring on top of the ingested file data.
+Useful manual diagnostics:
+
+```sh
+node scripts/probe-grammar.mjs
+node --import ./scripts/node-register.mjs scripts/probe-modules.ts owner/name
+node --import ./scripts/node-register.mjs scripts/verify-graph.ts owner/name
+node --import ./scripts/node-register.mjs scripts/reingest.ts owner/name
+```
+
+The re-ingestion script queues work; keep the worker running separately. Keep `package-lock.json`, migrations, tests, documentation, `AGENTS.md` and `CLAUDE.md` versioned. Credentials, downloaded binaries/models, logs and repository copies stay local under the `.gitignore` rules.

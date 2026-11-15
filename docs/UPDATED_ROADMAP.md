@@ -1,0 +1,41 @@
+# CodeCompass updated roadmap
+
+Updated 2026-11-15. Based on the [codebase audit](CODEBASE_AUDIT.md). The [original Phase 0–12 plans](original-plan/) remain historical intent; this file defines current priorities. Implementation and verification history belong in [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md).
+
+## Completed foundation
+
+| Milestone | Delivered | Remaining limits |
+| --- | --- | --- |
+| Phase 0 discovery | Cached repository cards and contribution signals | In-process refresh, heuristic qualification, error handling |
+| Phase 2 MCP | GitHub tool wrappers and singleton stdio transport | REST exceptions and response/pagination validation |
+| Phase 4A graph correctness | Binding/export validation, exact ownership, inheritance and bounded traversal | Aliases through tsconfig, barrels, CommonJS and full scope/type resolution |
+| Phase 1B reliable ingestion | Queue, separate worker, deduplication, session locks and atomic snapshots | Hung-worker timeout policy, archive budgets and long parsing transactions |
+| Phase 5A keyword retrieval | Retained bounded text, immutable revisions, chunks and search | Corpus classification and relevance tuning |
+| Phase 5B local embeddings | Local Ollama, pgvector, resumable batches, comparison and disconnect/context recovery | Real-repo ranking quality, dedicated embedding-job UI/scheduling |
+
+No paid API provider is configured. Preserve the user's preference for local/no-paid-API solutions in later phases. Embedding models do not generate issue explanations.
+
+## Next priorities and acceptance criteria
+
+| Priority | Work | Dependencies | Acceptance criteria |
+| --- | --- | --- | --- |
+| 1 | Retrieval relevance correction | Existing keyword/vector search | Distinguish application code from archived research/generated content; reduce duplicate evidence; inspect a small verified set of repo questions before/after; preserve baseline comparisons and evidence citations |
+| 2 | Phase 6 issue intelligence | Existing MCP/repo tables; validated pagination | Persist and refresh actual open issues independently of code snapshots; handle closed issues; show measurable difficulty signals and reasons in the overview; local clarity scoring requires a separate model decision |
+| 3 | Remaining graph support, Phase 7 and initial Phase 12 | Relevant retrieval, issues, graph, commit/PR file history | Address module patterns needed by evaluation repos; rank files with separate retrieval/graph/history components; call production ranking on 5–10 verified issue/fix cases with Recall@K, MRR and Precision@K |
+| 4 | Phase 8 explanations | Ranking, retained source, issue/revision identities; local generator | Structured explanation claims cite supplied file/line/commit evidence; reject invalid citations; revision-aware cache and issue detail route |
+| 5 | Phase 9 understanding UI | Retrieval, graph and explanation context | Symbol drill-down, graph exploration, grounded streaming chat and issue onboarding; no duplicated retrieval pipeline |
+| 6 | Identity prerequisite, then Phases 10–11 | Issues, explicit user identity and issue detail | Isolated profile/contribution CRUD, tracking statuses/notes and profile-dependent fit scores |
+
+## Operational work to preserve
+
+- Read installed Next.js guides before framework changes; retain the working Tree-sitter runtime/grammar pairing.
+- Use direct PostgreSQL or session pooling for session locks. Do not silently continue writing after an embedding lock connection is lost.
+- Apply SQL upgrades with `npm run db:migrate`; initial database setup first enables pgvector and pushes the base schema. Follow [README](../README.md).
+- Never run fixture writes against application data. Integration testing uses a disposable `_test` database.
+- Address archive download/extraction budgets, hung-worker policy, migration/recovery deployment practices and WASM/query asset tracing before broader deployment.
+- Re-ingestion replaces current snapshots and vectors; source retention is bounded and no historical archive is maintained. Model/profile changes require indexing again.
+- Recheck the default Turbopack build outside the known worker-port restriction. Webpack is a verified alternative, not a changed project default.
+
+## Scope of the next change
+
+Fix demonstrated retrieval noise before adding ranking or explanations. Current results can rank downloaded research HTML and unrelated functions highly. Test quality against known application behavior; neither a successful query nor cosine similarity/overlap is proof of relevance. Do not add new paid providers or unrelated phases during that correction.
