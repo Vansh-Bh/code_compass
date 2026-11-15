@@ -30,8 +30,9 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# real environment files stay local; commit only this placeholder template
 .env*
+!.env.local.example
 
 # vercel
 .vercel
@@ -49,3 +50,47 @@ OUTLINE.md
 bin/
 .runtime/
 .runtime-dev.log
+
+# private credentials and signing keys
+*.key
+*.p12
+*.pfx
+*.keystore
+/.ssh/
+/.aws/
+
+# local logs, caches, and temporary files
+*.log
+/.cache/
+/tmp/
+/temp/
+
+# database dumps and local databases (keep migrations/*.sql versioned)
+/db-dumps/
+/database-backups/
+/database-exports/
+/dump.sql
+/backup.sql
+*.dump
+*.backup
+*.sql.gz
+*.sql.bz2
+*.sql.xz
+*.sql.zip
+*.sqlite
+*.sqlite3
+*.db
+
+# downloaded repository copies and archives
+/local-repos/
+/repo-archives/
+/downloads/
+
+# local Ollama data and downloaded model weights
+/.ollama/
+/models/
+*.gguf
+*.safetensors
+*.onnx
+*.pt
+*.pth
