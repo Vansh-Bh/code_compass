@@ -116,6 +116,17 @@ export class GitHubMCPClient {
   private transport: StdioClientTransport | undefined;
   private connecting: Promise<void> | undefined;
 
+  /** Release the stdio child when a standalone worker stops. */
+  async close(): Promise<void> {
+    try { await this.client?.close(); }
+    finally {
+      await this.transport?.close();
+      this.client = undefined;
+      this.transport = undefined;
+      this.connecting = undefined;
+    }
+  }
+
   private log(...parts: unknown[]): void {
     console.log("[mcp]", ...parts);
   }

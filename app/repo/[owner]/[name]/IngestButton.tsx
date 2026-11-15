@@ -32,7 +32,7 @@ export function IngestButton({ owner, name, force, label }: IngestButtonProps) {
         const data = await res.json().catch(() => null);
         throw new Error(data?.error ?? `HTTP ${res.status}`);
       }
-      // The endpoint runs synchronously, so refresh to show the result.
+      // Refresh immediately to mount the queued job poller.
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unknown error");
@@ -43,7 +43,7 @@ export function IngestButton({ owner, name, force, label }: IngestButtonProps) {
   return (
     <div>
       <Button onClick={handleIngest} disabled={loading} variant={force ? "outline" : undefined}>
-        {loading ? "Ingesting…" : (label ?? "Ingest this repo")}
+        {loading ? "Queuing…" : (label ?? "Ingest this repo")}
       </Button>
       {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
     </div>

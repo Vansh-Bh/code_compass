@@ -142,7 +142,6 @@ async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.
   const totalBytes = counts.reduce((sum, c) => sum + (Number(c.bytes) || 0), 0);
   const totalSymbols = symbolCounts.reduce((sum, c) => sum + Number(c.count), 0);
   const d = discovered[0];
-  const hasParseableFiles = countFor(counts, "source") > 0;
 
   return (
     <div className="mt-6 space-y-6">
@@ -207,13 +206,12 @@ async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.
 
       <div className="rounded-xl border bg-card p-5">
         <h2 className="font-semibold mb-2">Symbols</h2>
-        {totalSymbols === 0 ? (
+        {totalSymbols === 0 && (
           <p className="text-sm text-muted-foreground">
-            {hasParseableFiles
-              ? "No symbols found — this repo may use a language the parser does not support yet. Re-ingest after a parser upgrade to populate."
-              : "No parseable source files (currently supports .ts/.tsx/.js/.jsx)."}
+            No symbols — only .ts/.tsx/.js/.jsx files are parsed.
           </p>
-        ) : (
+        )}
+        {totalSymbols > 0 && (
           <>
             <div className="flex flex-wrap gap-3 mb-4">
               {symbolCounts.map((c) => (

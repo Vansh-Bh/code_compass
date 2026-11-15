@@ -9,7 +9,8 @@
 (generator_function_declaration name: (identifier) @name) @symbol
 (class_declaration name: (_) @name) @symbol
 (method_definition name: (property_identifier) @name) @symbol
-; `const foo = () => {}` — treat const-bound arrows as functions. No separate
-; function_expression rule so a declarator isn't matched twice.
+; Variable-bound arrows and function expressions are symbols of the declarator.
 (variable_declarator name: (identifier) @name value: (arrow_function)) @symbol
+(variable_declarator name: (identifier) @name value: (function_expression)) @symbol
+(variable_declarator name: (identifier) @name value: (generator_function)) @symbol
 (import_statement source: (string) @name) @symbol

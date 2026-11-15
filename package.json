@@ -4,9 +4,16 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "db:migrate": "node --import ./scripts/node-register.mjs scripts/migrate.ts",
+    "embed": "node --import ./scripts/node-register.mjs scripts/embed.ts",
+    "search:compare": "node --import ./scripts/node-register.mjs scripts/compare-search.ts",
+    "search": "node --import ./scripts/node-register.mjs scripts/search.ts",
+    "worker": "node --import ./scripts/node-register.mjs scripts/ingest-worker.ts",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --import ./scripts/node-register.mjs --test --test-isolation=none tests/graph.test.ts tests/retrieval.test.ts tests/embeddings.test.ts",
+    "test:integration": "node --import ./scripts/node-register.mjs --test --test-isolation=none tests/graph.integration.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",

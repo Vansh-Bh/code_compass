@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   pgTable,
   serial,
@@ -7,6 +8,8 @@ import {
   timestamp,
   uniqueIndex,
   index,
+  customType,
+  check,
 } from "drizzle-orm/pg-core";
 
 // ── Phase 0: discovered repos cache ──
@@ -44,6 +47,7 @@ export const repos = pgTable(
     owner: text("owner").notNull(),
     name: text("name").notNull(),
     defaultBranch: text("default_branch"),
+    analyzedRevision: text("analyzed_revision"),
     license: text("license"),
     stars: integer("stars").notNull().default(0),
     status: text("status").$type<RepoStatus>().notNull().default("pending"),
@@ -133,3 +137,78 @@ export const symbols = pgTable(
 );
 
 export type SymbolRow = typeof symbols.$inferSelect;
+
+// ── Phase 4: symbol graph edges ──
+
+/**
+ * Edge types follow the Phase 4 design doc exactly (`imports`, `calls`,
+ * `extends`, `implements`, `tested_by`). Direction is from → to: the caller,
+ * importer, class (for extends/implements), or test import (for tested_by)
+ * points at the symbol it relates to. Both FKs cascade, so re-ingest (which
+ * deletes all symbols for a repo) drops stale edges for free.
+ */
+export type SymbolEdgeType =
+  | "imports"
+  | "calls"
+  | "extends"
+  | "implements"
+  | "tested_by";
+
+export const symbolEdges = pgTable(
+  "symbol_edges",
+  {
+    id: serial("id").primaryKey(),
+    fromSymbolId: integer("from_symbol_id")
+      .notNull()
+      .references(() => symbols.id, { onDelete: "cascade" }),
+    toSymbolId: integer("to_symbol_id")
+      .notNull()
+      .references(() => symbols.id, { onDelete: "cascade" }),
+    edgeType: text("edge_type").$type<SymbolEdgeType>().notNull(),
+  },
+  (t) => [
+    uniqueIndex("symbol_edges_unique_idx").on(
+      t.fromSymbolId,
+      t.toSymbolId,
+      t.edgeType
+    ),
+    index("symbol_edges_to_idx").on(t.toSymbolId),
+  ]
+);
+// Phase 5A: current retained snapshot and retrieval chunks. Old rows cascade
+// with repo_files; revision identifies immutable Git source, not a branch name.
+export const fileContents = pgTable("file_contents", {
+  fileId: integer("file_id").primaryKey().references(() => repoFiles.id, { onDelete: "cascade" }),
+  revision: text("revision").notNull(),
+  contentHash: text("content_hash").notNull(),
+  content: text("content").notNull(),
+});
+
+export const chunks = pgTable("chunks", {
+  id: serial("id").primaryKey(),
+  repoId: integer("repo_id").notNull().references(() => repos.id, { onDelete: "cascade" }),
+  fileId: integer("file_id").notNull().references(() => repoFiles.id, { onDelete: "cascade" }),
+  symbolId: integer("symbol_id").references(() => symbols.id, { onDelete: "cascade" }),
+  sourceType: text("source_type").$type<"symbol" | "doc" | "source">().notNull(),
+  revision: text("revision").notNull(),
+  lineStart: integer("line_start").notNull(),
+  lineEnd: integer("line_end").notNull(),
+  content: text("content").notNull(),
+}, (t) => [index("chunks_repo_id_idx").on(t.repoId)]);
+
+
+// Dimensionless pgvector column supports explicitly isolated embedding profiles.
+// Apply 0002_embeddings.sql before drizzle-kit push to enable the extension.
+const embeddingVector = customType<{ data: number[]; driverData: string }>({
+  dataType: () => "vector",
+  toDriver: (value) => JSON.stringify(value),
+  fromDriver: (value) => JSON.parse(value),
+});
+export const chunkEmbeddings = pgTable("chunk_embeddings", {
+  chunkId: integer("chunk_id").notNull().references(() => chunks.id, { onDelete: "cascade" }),
+  profile: text("profile").notNull(),
+  dimensions: integer("dimensions").notNull(),
+  embedding: embeddingVector("embedding").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("chunk_embeddings_key").on(t.chunkId, t.profile),
+  check("chunk_embeddings_dimensions", sql`vector_dims(${t.embedding}) = ${t.dimensions}`)]);

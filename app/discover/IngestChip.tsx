@@ -7,22 +7,24 @@ import { useRouter } from "next/navigation";
 export function IngestChip({ owner, name }: { owner: string; name: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handle(e: React.MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
     setBusy(true);
     try {
-      await fetch("/api/ingest", {
+      const response = await fetch("/api/ingest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ owner, name }),
       });
-      // Whether or not it succeeded, land on the repo page to show state.
+      if (!response.ok) throw new Error("Unable to queue ingestion");
       router.push(`/repo/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`);
       router.refresh();
-    } catch {
-      router.push(`/repo/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Unable to queue ingestion");
+      setBusy(false);
     }
   }
 
@@ -30,10 +32,10 @@ export function IngestChip({ owner, name }: { owner: string; name: string }) {
     <button
       onClick={handle}
       disabled={busy}
-      title={busy ? "Ingesting…" : "Ingest this repo"}
+      title={error ?? (busy ? "Queuing…" : "Ingest this repo")}
       className="shrink-0 text-xs rounded-md border border-primary/40 text-primary bg-primary/5 hover:bg-primary/15 px-2 py-1 transition-colors disabled:opacity-60"
     >
-      {busy ? "…" : "Ingest"}
+      {error ? "Retry" : busy ? "…" : "Ingest"}
     </button>
   );
 }
