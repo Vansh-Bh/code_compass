@@ -47,3 +47,26 @@ test("scoring is deterministic, bounded and explains every heuristic", () => {
   assert.deepEqual(scoreDifficulty(input), result);
   assert(scoreDifficulty({ ...input, labels: [{ name: "hard" }] }).difficultyScore > result.difficultyScore);
 });
+
+test("PR evidence collects complete pages and preserves renamed paths and explicit references", async () => {
+  const { collectPREvidence } = await import("../lib/issues/pr-evidence");
+  const meta = { number: 12, title: "Fix", body: "Fixes #7; see other/repo#8 and https://github.com/org/project/issues/9", state: "closed", merged: true, changed_files: 101, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } };
+  const source = { async readPullRequest(_o: string, _r: string, _n: number, method: string, page = 1) {
+    return method === "get" ? meta : Array.from({length: page === 1 ? 100 : 1}, (_, i) => ({filename: `src/${(page-1)*100+i}.ts`, previous_filename: "old.ts", status: "renamed", additions: 1}));
+  }};
+  const report = await collectPREvidence(source, "Org", "Project", 12);
+  assert.equal(report.changedFileCount, 101); assert.equal(report.files[0].previousPath, "old.ts");
+  assert.deepEqual(report.mentionedIssueUrls, ["https://github.com/org/project/issues/7", "https://github.com/other/repo/issues/8", "https://github.com/org/project/issues/9"]);
+  assert.equal(report.merged, true); assert.equal(report.files[0].deletions, 0);
+});
+
+test("PR evidence rejects partial lists, duplicate files and changing revisions", async () => {
+  const { collectPREvidence } = await import("../lib/issues/pr-evidence");
+  const meta = {number: 1, title: "Fix", body: null, merged: false, state: "open", changed_files: 2, head: {sha: "a".repeat(40)}, base: {sha: "b".repeat(40)}};
+  const file = {filename: "a.ts", status: "modified", additions: 1, deletions: 0};
+  for (const files of [[], [file], [file, file]]) {
+    await assert.rejects(collectPREvidence({async readPullRequest(_o,_r,_n,method){return method === "get" ? meta : files;}}, "org", "repo", 1));
+  }
+  let reads = 0;
+  await assert.rejects(collectPREvidence({async readPullRequest(_o,_r,_n,method){return method === "get" ? {...meta, changed_files: 0, title: String(++reads)} : [];}}, "org", "repo", 1), /changed while/);
+});

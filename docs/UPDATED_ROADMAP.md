@@ -1,6 +1,6 @@
 # CodeCompass updated roadmap
 
-Updated 2026-11-16. Based on the [codebase audit](CODEBASE_AUDIT.md). The [original Phase 0–12 plans](original-plan/) remain historical intent; this file defines current priorities. Implementation and verification history belong in [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md).
+Updated 2026-11-20. Based on the [codebase audit](CODEBASE_AUDIT.md). The [original Phase 0–12 plans](original-plan/) remain historical intent; this file defines current priorities. Implementation and verification history belong in [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md).
 
 ## Completed foundation
 
@@ -21,7 +21,7 @@ No paid API provider is configured. Preserve the user's preference for local/no-
 | Priority | Work | Dependencies | Acceptance criteria |
 | --- | --- | --- | --- |
 | 1 | Retrieval corpus/diversity correction — implemented and verified | Existing keyword/vector search | Distinguish application code from archived research/generated content; reduce duplicate evidence; inspect a small verified set of repo questions before/after; preserve baseline comparisons and evidence citations |
-| 2 | Phase 6A issue snapshots and heuristic signals — implemented; Phase 6B evidence/calibration next | Existing MCP/repo tables; validated pagination | Persist and refresh actual open issues independently of code snapshots; handle closed issues; show measurable difficulty signals and reasons in the overview; local clarity scoring requires a separate model decision |
+| 2 | Phase 6A snapshots and Phase 6B saved PR evidence and scoring pilot — implemented; review workflow follow-ups next | Existing MCP/repo tables; validated pagination; reviewed merged fixes | Preserve issue and reviewed PR snapshots; support review editing, retraction and closed-issue browsing; broaden independent evaluation before changing weights |
 | 3 | Remaining graph support, Phase 7 and initial Phase 12 | Relevant retrieval, issues, graph, commit/PR file history | Address module patterns needed by evaluation repos; rank files with separate retrieval/graph/history components; call production ranking on 5–10 verified issue/fix cases with Recall@K, MRR and Precision@K |
 | 4 | Phase 8 explanations | Ranking, retained source, issue/revision identities; local generator | Structured explanation claims cite supplied file/line/commit evidence; reject invalid citations; revision-aware cache and issue detail route |
 | 5 | Phase 9 understanding UI | Retrieval, graph and explanation context | Symbol drill-down, graph exploration, grounded streaming chat and issue onboarding; no duplicated retrieval pipeline |
@@ -45,4 +45,8 @@ The bounded corpus/diversity correction is delivered: shared query-time categori
 
 Refresh-button regression coverage now includes older/missing props and current-route identities. Actual browser clicks against the production build with isolated local fixtures verified both existing and never-ingested repositories. Preserve this behavior while adding Phase 6B.
 
-**Next: Phase 6B — related-PR changed-file evidence and scoring calibration**, using actual MCP history/file data and a small manually checked issue set. Preserve no-paid-API behavior; local generative clarity scoring is a separate model decision. Do not introduce explanations, chat or file mapping during that milestone.
+**Phase 6B in progress — related-PR changed-file evidence and scoring calibration**, using actual MCP history/file data and a small manually checked issue set. Preserve no-paid-API behavior; local generative clarity scoring is a separate model decision. Do not introduce explanations, chat or file mapping during that milestone.
+
+Explicit PR evidence collection, persistence and manual association are delivered through the CLI and issue cards. The [scoring pilot](ISSUE_INTELLIGENCE.md#scoring-evaluation-on-merged-fixes) evaluated heuristic-v1 on nine reviewed merged fixes. Difficulty agreed with fix-scope ordering in 10 of 26 pairs, reversed 10 and tied 6. Keep the current weights until a larger, independently reviewed set covers more issue and fix types.
+
+Preserve reviewed snapshots and stale-review detection during calibration. Add review retraction/editor and closed-issue browsing before expanding the review workflow. Manual confirmation records a human association; it does not establish a GitHub closing relationship.

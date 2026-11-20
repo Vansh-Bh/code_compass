@@ -56,4 +56,59 @@ The final value is bounded to 0–100. File mentions are not verified affected f
 
 Unit cases cover adapter validation/casing/label shapes and deterministic scoring. Database tests cover pagination, row identity, reopened/missing/empty issues, count/cursor/page-limit failures, concurrency, rollback and endpoint validation. Additional regression cases refresh a never-ingested repository, check that no job/source rows were created, ingest into the same identity while retaining issues, and reject conflicting creation locks or failed first refreshes. Live MCP verification used the public `expressjs/serve-static` repository, storing ten issues only in a disposable database; application records were not changed.
 
-Next: Phase 6B should add related-PR changed-file evidence and calibrate the heuristic against a small manually reviewed issue set. Add list filtering/pagination if needed. A generative clarity scorer requires an explicit local-model decision; embeddings cannot produce those assessments. File mapping, explanations, chat and personalization remain separate phases.
+Phase 6B adds saved PR evidence and a pilot evaluation of the heuristic against reviewed historical fixes. A generative clarity scorer requires a separate local-model decision. File mapping, explanations, chat and personalization remain separate phases.
+
+
+## Save PR evidence and review an association
+
+Apply `npm run db:migrate` (migration 0004) and restart the app. The repository must already be saved; refresh its issues first. Saving evidence is explicit:
+
+```sh
+npm run issues:pr -- lingdojo/kana-dojo 34145 --save
+```
+
+Inspect the PR and issue yourself. Only if you confirm their association, run:
+
+```sh
+npm run issues:pr -- lingdojo/kana-dojo 34145 --save --issue 34129 --confirm --note "Reviewed the PR diff against this issue"
+```
+
+Use the actual issue number and your own review note. The issue must be cached in the same repository. A mention alone never creates a link. Confirmation is a local manual association, not proof that GitHub closed the issue. Open/unmerged PRs can be linked but remain clearly marked; they are not completed historical fixes. No contributor identity system exists yet; the stored note/time record the local review action.
+
+The command fetches and validates the full PR before opening a write transaction, then atomically upserts evidence and any explicit review. Failures preserve existing evidence and associations. `pr_evidence` stores the latest successful snapshot; `issue_pr_reviews` stores the exact snapshot, fingerprint, note and time approved for each issue/PR pair. Repeated saves reuse identity. Changed evidence makes an existing review stale until explicitly confirmed again; its prior snapshot stays available. Source re-ingestion and missing-open issue updates do not erase these records. Deleting the repository cascades to them.
+
+Repository pages show confirmed links under the existing visible open-issue cards: GitHub URL, reviewed commit IDs, merged/open/closed state, file count, first 20 changed paths, review note and stale warning. At most 1,000 associations are loaded for the current 100 visible issues. Evidence saved without a confirmed association is currently accessible through the CLI/database rather than an independent UI list. Closed issues are retained in storage but not displayed by the current open-issue list. Review retraction and an interactive review editor remain follow-up work.
+
+## Scoring evaluation on merged fixes
+
+Run `npm run --silent issues:evaluate > /tmp/codecompass-issue-evaluation.json` using the existing GitHub MCP configuration. The command reads each closed issue and collects the complete merged PR diff metadata through the production evidence collector. It calls the same `scoreDifficulty` function used by issue refresh and reports reasons, file paths, base/head commits and the reviewer notes. The versioned set pins the issue title, body and sorted label names by SHA-256, plus both PR commit IDs. If any input changes or GitHub returns an incomplete response, the command exits nonzero with no JSON report. This evaluation requires no database or model.
+
+The November 20, 2026 pilot sampled nine public issue/fix pairs from Preact, Express and the Express documentation site. One reviewer read each issue and the merged diff before running the scorer. The reviewer checked that the patch addressed the issue and looked for a closing reference with a matching close event or a maintainer confirmation on the issue. The checks excluded unmerged PRs and a tracking issue whose work spanned several PRs.
+
+Clarity was rated **minimal** when the title carried the report, **actionable** when prose identified the requested behavior and where to act, and **detailed** when a reproduction, concrete steps or a worked example showed the problem and intended result. Fix scope was rated **small** for straightforward, localized or repeated edits, **moderate** for focused behavior or validation changes requiring compatibility or regression checks, and **involved** for changes to asynchronous state transitions or several runtime paths. Scope describes the landed change and its technical context. The sample uses issue text and labels as fetched during review, which may reflect edits after the fix. It is a single-reviewer convenience sample with no measured contributor effort.
+
+| Issue and merged fix | Reviewed clarity | Clarity score | Reviewed scope | Difficulty score | Diff files |
+| --- | --- | ---: | --- | ---: | ---: |
+| Preact debug declaration [#4952](https://github.com/preactjs/preact/issues/4952) · [PR #4957](https://github.com/preactjs/preact/pull/4957) | Minimal | 0 | Small | 60 | 2 |
+| Preact JSX declarations [#4980](https://github.com/preactjs/preact/issues/4980) · [PR #4981](https://github.com/preactjs/preact/pull/4981) | Detailed | 70 | Moderate | 50 | 5 |
+| Preact error recovery [#3449](https://github.com/preactjs/preact/issues/3449) · [PR #4880](https://github.com/preactjs/preact/pull/4880) | Detailed | 70 | Moderate | 50 | 3 |
+| Preact Suspense loop [#4933](https://github.com/preactjs/preact/issues/4933) · [PR #4939](https://github.com/preactjs/preact/pull/4939) | Detailed | 40 | Involved | 50 | 3 |
+| Preact render document [#4500](https://github.com/preactjs/preact/issues/4500) · [PR #4851](https://github.com/preactjs/preact/pull/4851) | Detailed | 40 | Involved | 30 | 7 |
+| Express cookie expiration [#4851](https://github.com/expressjs/express/issues/4851) · [PR #5792](https://github.com/expressjs/express/pull/5792) | Actionable | 40 | Moderate | 50 | 4 |
+| Express multiple links [#2729](https://github.com/expressjs/express/issues/2729) · [PR #4885](https://github.com/expressjs/express/pull/4885) | Detailed | 40 | Moderate | 50 | 3 |
+| Express guide links [#2140](https://github.com/expressjs/expressjs.com/issues/2140) · [PR #2141](https://github.com/expressjs/expressjs.com/pull/2141) | Detailed | 50 | Small | 30 | 10 |
+| Express `req.is()` docs [#2038](https://github.com/expressjs/expressjs.com/issues/2038) · [PR #2042](https://github.com/expressjs/expressjs.com/pull/2042) | Actionable | 20 | Small | 30 | 2 |
+
+Each comparison counts pairs with different reviewed levels. Equal measured values count as ties. These pairs share cases and are descriptive.
+
+| Comparison | Agreed | Reversed | Tied |
+| --- | ---: | ---: | ---: |
+| Clarity score and reviewed clarity | 17 | 0 | 3 |
+| Difficulty score and reviewed fix scope | 10 | 10 | 6 |
+| Changed-file count and reviewed fix scope | 16 | 8 | 2 |
+
+- The sparse declaration issue received the highest difficulty score because the heuristic adds uncertainty for a short description. The involved render-document change tied the smallest score because it carried a beginner label.
+- File references included an encoded sandbox path and a type declaration in a different repository. No case triggered the four-reference difficulty signal or carried a recognized complexity label. The pilot leaves both weights untested.
+- Ten localized documentation edits had the largest file count. Suspense changed three files and required reasoning about several asynchronous states. Raw file count overstates repeated edits and misses some runtime complexity.
+
+The product still uses heuristic-v1. A larger set with independent reviews and more examples per label and fix type is needed before tuning the weights.

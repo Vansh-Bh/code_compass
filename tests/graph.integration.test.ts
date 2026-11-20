@@ -308,7 +308,7 @@ test("migration command records upgrades once and rolls back failed SQL with its
     await runMigrations(client, path.resolve("migrations"), (line) => log.push(line));
     assert(log.includes("Database is up to date."));
     const rows = await client.query("SELECT name FROM codecompass_migrations ORDER BY name");
-    assert.deepEqual(rows.rows.map((r) => r.name), ["0001_retrieval.sql", "0002_embeddings.sql", "0003_issues.sql"]);
+    assert.deepEqual(rows.rows.map((r) => r.name), ["0001_retrieval.sql", "0002_embeddings.sql", "0003_issues.sql", "0004_pr_evidence.sql"]);
     const file = path.join(dir, "9999_failure.sql");
     await fs.writeFile(file, "BEGIN; CREATE TABLE migration_rollback_probe(id integer); SELECT * FROM codecompass_nonexistent_table; COMMIT;");
     await assert.rejects(runMigrations(client, dir, () => {}), /Migration failed/);
@@ -545,4 +545,44 @@ test("issue HTTP route validates input and reports missing repositories", async 
     assert.equal((await POST(new Request("http://localhost/api/issues/refresh", { method: "POST", body }))).status, 400);
   }
   assert.equal((await POST(new Request("http://localhost/api/issues/refresh", { method: "POST", body: JSON.stringify({ repoId: 2147483647 }) }))).status, 404);
+});
+
+
+test("saved PR evidence preserves reviews, marks changed snapshots stale and rolls back failures", async () => {
+  const { savePREvidence } = await import("../lib/issues/save-pr-evidence");
+  const { issues, prEvidence, issuePRReviews } = await import("../lib/db/schema");
+  const { scoreDifficulty } = await import("../lib/scoring/difficulty");
+  const { repo } = await jobFor("pr-save");
+  await db.insert(issues).values({repoId:repo.id, number:7, title:"Fix", body:null, labels:[], state:"open", ...scoreDifficulty({body:null,labels:[]}), fetchedAt:new Date()});
+  let title = "Initial", fail = false;
+  const source = {async readPullRequest(_o:string,_r:string,_n:number,method:string) {
+    if (fail) throw new Error("provider failed");
+    return method === "get" ? {number:12,title,body:"References #7",merged:false,state:"open",changed_files:1,head:{sha:"a".repeat(40)},base:{sha:"b".repeat(40)}}
+      : [{filename:"src/fix.ts",status:"modified",additions:1}];
+  }};
+  const first = await savePREvidence(source, owner, repo.name, 12);
+  assert.equal(first.reviewedIssue, null);
+  assert.equal((await db.select().from(issuePRReviews)).length, 0);
+  await assert.rejects(savePREvidence(source,owner,repo.name,12,{issueNumber:7,confirmed:false,note:"Reviewed"}), /confirmation/);
+  await savePREvidence(source,owner,repo.name,12,{issueNumber:7,confirmed:true,note:"Reviewed the diff against this issue"});
+  const [review] = await db.select().from(issuePRReviews);
+  const unchanged = await savePREvidence(source,owner,repo.name,12);
+  assert.equal(unchanged.savedId, first.savedId);
+  assert.equal((await db.select().from(prEvidence))[0].fingerprint, review.fingerprint);
+  title = "Updated";
+  await savePREvidence(source,owner,repo.name,12);
+  const [updated] = await db.select().from(prEvidence);
+  assert.notEqual(updated.fingerprint, review.fingerprint);
+  assert.equal((await db.select().from(issuePRReviews))[0].report.title, "Initial");
+  title = "Must roll back";
+  await assert.rejects(savePREvidence(source,owner,repo.name,12,{issueNumber:999,confirmed:true,note:"No cached issue"}), /not cached/);
+  fail = true;
+  await assert.rejects(savePREvidence(source,owner,repo.name,12), /provider failed/);
+  assert.equal((await db.select().from(prEvidence))[0].report.title, "Updated");
+  fail = false;
+  await savePREvidence(source,owner,repo.name,12,{issueNumber:7,confirmed:true,note:"Reviewed again"});
+  assert.equal((await db.select().from(issuePRReviews))[0].fingerprint, (await db.select().from(prEvidence))[0].fingerprint);
+  await db.delete(repos).where(eq(repos.id,repo.id));
+  assert.equal((await db.select().from(prEvidence)).length,0);
+  assert.equal((await db.select().from(issuePRReviews)).length,0);
 });

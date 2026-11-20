@@ -13,7 +13,9 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --import ./scripts/node-register.mjs --test --test-isolation=none tests/graph.test.ts tests/retrieval.test.ts tests/embeddings.test.ts tests/issues.test.ts",
-    "test:integration": "node --import ./scripts/node-register.mjs --test --test-isolation=none tests/graph.integration.test.ts"
+    "test:integration": "node --import ./scripts/node-register.mjs --test --test-isolation=none tests/graph.integration.test.ts",
+    "issues:pr": "node --import ./scripts/node-register.mjs scripts/pr-evidence.ts",
+    "issues:evaluate": "node --import ./scripts/node-register.mjs scripts/evaluate-issues.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",

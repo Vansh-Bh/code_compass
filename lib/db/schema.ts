@@ -230,3 +230,22 @@ export const issues = pgTable("issues", {
   signals: jsonb("signals").$type<import("@/lib/scoring/difficulty").DifficultySignals>().notNull(),
   fetchedAt: timestamp("fetched_at").notNull(),
 }, (t) => [uniqueIndex("issues_repo_number_idx").on(t.repoId, t.number), index("issues_repo_state_idx").on(t.repoId, t.state)]);
+
+export const prEvidence = pgTable("pr_evidence", {
+  id: serial("id").primaryKey(),
+  repoId: integer("repo_id").notNull().references(() => repos.id, { onDelete: "cascade" }),
+  number: integer("number").notNull(),
+  fingerprint: text("fingerprint").notNull(),
+  report: jsonb("report").$type<import("@/lib/issues/pr-evidence").PREvidence>().notNull(),
+  fetchedAt: timestamp("fetched_at").notNull(),
+}, (t) => [uniqueIndex("pr_evidence_repo_number_idx").on(t.repoId, t.number)]);
+
+export const issuePRReviews = pgTable("issue_pr_reviews", {
+  id: serial("id").primaryKey(),
+  issueId: integer("issue_id").notNull().references(() => issues.id, { onDelete: "cascade" }),
+  evidenceId: integer("evidence_id").notNull().references(() => prEvidence.id, { onDelete: "cascade" }),
+  fingerprint: text("fingerprint").notNull(),
+  report: jsonb("report").$type<import("@/lib/issues/pr-evidence").PREvidence>().notNull(),
+  note: text("note").notNull(),
+  reviewedAt: timestamp("reviewed_at").notNull(),
+}, (t) => [uniqueIndex("issue_pr_reviews_pair_idx").on(t.issueId, t.evidenceId)]);

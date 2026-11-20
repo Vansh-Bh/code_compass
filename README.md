@@ -171,3 +171,11 @@ The re-ingestion script queues work; keep the worker running separately. Keep `p
 ## Open issues (Phase 6A)
 
 Run `npm run db:migrate` to apply migration 0003, restart the app, then click **Refresh issues** on a repository page. This works before ingestion: the first successful refresh saves the repository identity and issues without queuing ingestion or generating embeddings. The list shows labels, GitHub links, a last-refresh timestamp, low-confidence difficulty/clarity signals and their reasons. Scores are uncalibrated heuristics; no LLM or paid API is used. The refresh supports up to 1,000 open issues and preserves previous data on failure. See [issue intelligence setup and scoring](docs/ISSUE_INTELLIGENCE.md).
+
+## Inspect pull-request evidence
+
+Run `npm run issues:pr -- expressjs/serve-static 247` (substitute the repository and PR number). For a JSON file: `npm run --silent issues:pr -- expressjs/serve-static 247 > /tmp/pr-evidence.json`. This reads GitHub through MCP and reports commit IDs, changed files and issue mentions. No ingestion or migration is needed. Reports do not change difficulty scores; mentions are not verified closing relationships. See [development progress](docs/DEVELOPMENT_PROGRESS.md).
+
+PR evidence can now be saved with `--save` after applying migration 0004. Explicit issue associations require `--issue NUMBER --confirm --note "your review reason"`; confirmed evidence appears under visible issue cards. See [saving and review instructions](docs/ISSUE_INTELLIGENCE.md#save-pr-evidence-and-review-an-association).
+
+Run `npm run --silent issues:evaluate` to compare the production scoring heuristic with nine reviewed merged fixes. The command reads public GitHub data through MCP and emits JSON with scores, reasons, reviewed scope and commit-pinned changed files. See the [evaluation rubric and results](docs/ISSUE_INTELLIGENCE.md#scoring-evaluation-on-merged-fixes).

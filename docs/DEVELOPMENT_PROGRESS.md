@@ -1,10 +1,10 @@
 # CodeCompass development progress
 
-Updated 2026-11-16. This file owns implementation history and verification. The [audit](CODEBASE_AUDIT.md) owns architecture/gaps; the [roadmap](UPDATED_ROADMAP.md) owns future priorities. Original Phase 0–12 plans remain unchanged in `original-plan/`.
+Updated 2026-11-20. This file owns implementation history and verification. The [audit](CODEBASE_AUDIT.md) owns architecture/gaps; the [roadmap](UPDATED_ROADMAP.md) owns future priorities. Original Phase 0–12 plans remain unchanged in `original-plan/`.
 
 ## Current state
 
-Discovery, MCP transport, queued ingestion, TS/JS analysis, code relationships, retained content, keyword search and local semantic search are implemented to the limits documented in the audit. Phase 6A now adds issue refresh and heuristic signals; Phases 7–8 and 10–12 are unimplemented; Phase 9 has an overview and symbol table only. Retrieval mechanics work, but a real repository comparison showed noisy archived research matches. **The bounded retrieval corpus/diversity correction is now delivered; next is Phase 6B PR evidence and scoring calibration.** The user's no-paid-API preference persists.
+Discovery, MCP transport, queued ingestion, TS/JS analysis, code relationships, retained content, keyword search and local semantic search are implemented to the limits documented in the audit. Phase 6A adds issue refresh and heuristic signals. Phase 6B adds saved PR evidence, manual associations and a nine-case scoring pilot. Phases 7–8 and 10–12 are unimplemented, and Phase 9 has an overview and symbol table only. Retrieval includes bounded corpus and diversity filters. The user's no-paid-API preference persists.
 
 ## Original audit and completed milestones
 
@@ -53,8 +53,8 @@ Current verification, with earlier specialized checks retained:
 
 | Check | Result |
 | --- | --- |
-| `npm test` | 33 cases passed |
-| Isolated PostgreSQL/pgvector integration | 16 cases passed |
+| `npm test` | 35 cases passed |
+| Isolated PostgreSQL/pgvector integration | 17 cases passed |
 | TypeScript (`--noEmit --incremental false`) | Passed |
 | Grammar compilation | TypeScript, TSX and JavaScript queries compiled |
 | Lint | Passed with five baseline warnings |
@@ -82,7 +82,7 @@ The runner rejects a missing test URL, names without `_test`, and a test databas
 
 ## Remaining work
 
-Next implement Phase 6B related-PR changed-file evidence and scoring calibration. Corpus/diversity filtering and independently refreshed issue persistence with transparent heuristic scoring are delivered. Unsupported retrieval queries can still return unrelated application code, so later ranking must combine separate retrieval/graph/history signals and use production-code evaluation. Explanations need validated citations and a local generation-model decision. Deployment still needs bounded archives, hung-worker policy, parser asset tracing, structured parse diagnostics, large-repo transaction tuning and CI. Do not introduce paid API dependencies without changing the user's stated preference.
+Phase 6B has saved PR evidence, manual associations and a nine-case scoring pilot. Review editing, retraction, closed-issue browsing and broader calibration remain open. Unsupported retrieval queries can still return unrelated application code, so later ranking must combine separate retrieval/graph/history signals and use production-code evaluation. Explanations need validated citations and a local generation-model decision. Deployment still needs bounded archives, hung-worker policy, parser asset tracing, structured parse diagnostics, large-repo transaction tuning and CI. Do not introduce paid API dependencies without changing the user's stated preference.
 
 ### Cleanup verification
 
@@ -127,3 +127,29 @@ Verification: 31 unit and 16 isolated database integration cases passed, includi
 The user reported `Valid owner and name are required` across repository pages. This is an identifier-validation error, before GitHub is called. The previous button depended entirely on owner/name props after its earlier ID-only contract changed; it had no fallback if those props were absent. The exact failing browser payload was not captured. The button now receives the stored repository ID as well as owner/name, uses the ID for known repositories and reads the current dynamic route for never-ingested repositories or missing older props. A shared client request builder normalizes names, rejects missing identities before fetching and uses the current route if it disagrees with old page props. Non-JSON HTTP errors now display a retry message instead of a JSON parsing exception. The API still accepts one identity form per request.
 
 Verification: 33 unit tests and 16 isolated database integration tests passed. New checks cover ID-only/absent props, route normalization, navigation with old props and missing/invalid identities; the production POST path accepts both builder outputs. TypeScript, lint (five baseline warnings), diff checks and the Webpack production build passed. Actual Firefox clicks against the production build, a disposable database and a local MCP fixture returned HTTP 200 for both a known repository (ID payload) and a never-ingested repository (owner/name payload), rendered the fetched issue and retained the ingestion action. These browser checks used fixture issues, not live GitHub data. Read-only inspection confirmed application issue schema was already present; no application records or credentials were modified. No additional migration, dependencies, commits or pushes. Next remains Phase 6B.
+
+
+## Phase 6B first milestone — PR evidence collection (2026-11-16)
+
+Implemented `npm run issues:pr -- owner/repository PR_NUMBER`, backed by MCP `pull_request_read`. It emits a complete JSON report containing PR identity, merged state, base/head commit IDs, changed paths, renamed paths, line counts and explicit issue mentions. Pagination is capped at 1,000 files; malformed/duplicate/incomplete results and metadata changes abort the report. The installed MCP server omits zero-valued additions/deletions; these normalize to zero. Issue mentions are text references, including possible quoted/example references, and do not establish closure or similarity. File lists describe the PR diff at the reported commits, not current repository contents.
+
+Use `npm run --silent issues:pr -- expressjs/serve-static 247 > /tmp/pr-evidence.json` for a clean JSON artifact. Requires the existing GitHub MCP configuration, no database, ingestion, embeddings or paid model. Reports are generated on demand and are not persisted in the application database or shown in the UI. Difficulty scores remain heuristic-v1.
+
+Verification: 35 unit tests, TypeScript and lint passed (five existing warnings). Tests cover pagination, renames, omitted zero statistics, references, partial/duplicate files and PR changes during collection. Live read-only verification of expressjs/serve-static PR 247 returned one changed file and merged status; the CLI output parsed as JSON. The upstream MCP process printed its existing stdin-close warning on shutdown, while the command exited successfully. No application data changed. Database/build checks were not repeated because this milestone changes only the CLI and backend adapter, without schema or UI changes.
+
+Next: persist reviewed PR evidence, associate verified issue/fix pairs and evaluate scoring on a small manually checked set. Phase 6B remains partial; automatic similarity and calibrated difficulty are not implemented.
+
+
+## Phase 6B — saved PR evidence and manual associations
+
+Added migration 0004, typed PR/report review tables, a transactional save service, CLI save/review flags and issue-card evidence rendering. Collection completes before database writes. Failed collection or invalid review targets preserve prior data; successful refreshes retain row identity. Reviews retain the approved report, fingerprint, note and time, so changed evidence can be flagged for review while showing the old snapshot. A manual association is independent of merge status and is not a verified GitHub closing event. Only cached issues in the same repository can be linked. Scores remain unchanged.
+
+Verified 35 unit and 17 isolated PostgreSQL integration tests, including migration ledger/reruns, stable identity, explicit confirmation, unchanged refresh fingerprints, stale reviewed snapshots, missing-issue/provider failures, re-review and cascade cleanup. TypeScript, lint (five baseline warnings), diff checks and Webpack production build passed. The actual CLI saved and confirmed a fixture PR via a local MCP server; production HTTP checks showed evidence, open/unmerged state, changed paths and stale warning. All writes used a disposable database; no application migration or data writes were performed. No dependencies, commits or pushes.
+
+Use `npm run db:migrate`, restart the app and follow the issue-intelligence save/review guide. Next is a reviewed set of merged issue/fix examples and scoring evaluation. Calibration, independent saved-PR browsing, review retraction/editor, closed-issue UI and automatic similarity remain incomplete.
+
+## Phase 6B scoring pilot (2026-11-20)
+
+Reviewed nine merged issue/fix pairs across three public repositories and added `npm run --silent issues:evaluate` to rerun the production scorer against the reviewed inputs. The CLI checks the issue snapshot fingerprint and merged PR commits, then reports the complete changed-file evidence and pairwise results. In this sample, clarity ordered 17 of 20 comparable pairs correctly with three ties. Difficulty agreed on 10 of 26 pairs, reversed 10 and tied six. The [evaluation notes](ISSUE_INTELLIGENCE.md#scoring-evaluation-on-merged-fixes) record the rubric and case-by-case results.
+
+Verified all nine cases through the read-only GitHub MCP server. A local MCP fixture confirmed that changed issue text, changed PR commits and a mismatched issue identity produce errors without emitting JSON. The 35 unit tests, TypeScript and lint passed, with five existing lint warnings. The command requires no database and product scores stay on heuristic-v1.

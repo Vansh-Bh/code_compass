@@ -1,6 +1,6 @@
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
-import { parseIssuePage, type IssuePage } from "@/lib/issues/types";
+import { parseIssue, parseIssuePage, type GitHubIssue, type IssuePage } from "@/lib/issues/types";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -269,6 +269,17 @@ export class GitHubMCPClient {
     return parseIssuePage(await this.callTool<unknown>("list_issues", args, 20000));
   }
 
+  async getIssue(owner: string, repo: string, number: number): Promise<GitHubIssue> {
+    const response = await this.callTool<Record<string, unknown>>("issue_read", {
+      owner, repo, issue_number: number, method: "get",
+    }, 20000);
+    const issue = parseIssue(response);
+    if (issue.number !== number || response.pull_request != null) {
+      throw new Error("GitHub returned a different issue or a pull request");
+    }
+    return issue;
+  }
+
   /**
    * Pull requests for a repo → MCP `list_pull_requests`. Wrapper provided for
    * the phase's tool surface; no current call site uses it yet.
@@ -293,6 +304,11 @@ export class GitHubMCPClient {
 
     const res = await this.callTool<PullRequestItem[]>("list_pull_requests", args);
     return Array.isArray(res) ? res : [];
+  }
+
+  /** Raw responses are validated by the PR evidence collector. */
+  async readPullRequest(owner: string, repo: string, pullNumber: number, method: "get" | "get_files", page = 1): Promise<unknown> {
+    return this.callTool("pull_request_read", { owner, repo, pullNumber, method, page, perPage: 100 }, 20000);
   }
 
   /**
