@@ -18,10 +18,12 @@ function record(value: unknown): Record<string, unknown> {
 
 export function parseIssue(value: unknown): GitHubIssue {
   const issue = record(value);
+  // The MCP issue response can omit a body when GitHub supplies an empty string.
+  const body = issue.body === undefined ? "" : issue.body;
   const state = typeof issue.state === "string" ? issue.state.toLowerCase() : "";
   if (!Number.isSafeInteger(issue.number) || Number(issue.number) <= 0 || typeof issue.title !== "string" || !issue.title.trim()
-    || issue.title.length > 1024 || !(issue.body === null || typeof issue.body === "string")
-    || (typeof issue.body === "string" && issue.body.length > 200000) || (state !== "open" && state !== "closed")) throw new Error("Invalid GitHub issue fields");
+    || issue.title.length > 1024 || !(body === null || typeof body === "string")
+    || (typeof body === "string" && body.length > 200000) || (state !== "open" && state !== "closed")) throw new Error("Invalid GitHub issue fields");
   const rawLabels = issue.labels === undefined ? [] : Array.isArray(issue.labels) ? issue.labels : record(issue.labels).nodes;
   if (!Array.isArray(rawLabels)) throw new Error("Invalid GitHub issue labels");
   const labels = rawLabels.map((value) => {
@@ -30,7 +32,7 @@ export function parseIssue(value: unknown): GitHubIssue {
     if (typeof label.name !== "string") throw new Error("Invalid GitHub issue label");
     return { name: label.name };
   });
-  return { number: Number(issue.number), title: issue.title, body: issue.body, state, labels };
+  return { number: Number(issue.number), title: issue.title, body, state, labels };
 }
 
 /** Fail closed: malformed/partial responses must not erase an existing list. */

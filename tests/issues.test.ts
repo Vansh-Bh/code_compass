@@ -28,6 +28,7 @@ test("issue adapter normalizes case/labels and preserves cursor information", ()
   assert.deepEqual(normalized.issues[0].labels, [{ name: "docs" }]);
   assert.equal(normalized.pageInfo.endCursor, "next");
   assert.deepEqual(parseIssuePage({ ...page, issues: [{ ...issue, labels: ["bug"] }] }).issues[0].labels, [{ name: "bug" }]);
+  assert.equal(parseIssuePage({ ...page, issues: [{ ...issue, body: undefined }] }).issues[0].body, "");
 });
 
 test("malformed issues/pagination fail rather than look like an empty snapshot", () => {
