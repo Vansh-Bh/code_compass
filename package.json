@@ -22,6 +22,7 @@
   "dependencies": {
     "@base-ui/react": "^1.8.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
+    "@xyflow/react": "^13.0.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.3.0",
     "dotenv": "^17.4.2",

@@ -5,23 +5,25 @@ import { IngestButton } from "./IngestButton";
 import { IssuesSection } from "./IssuesSection";
 import { JobPoller } from "./JobPoller";
 import { eq, and } from "drizzle-orm";
+import Link from "next/link";
+import { positiveId, repoHref } from "@/lib/understanding/links";
+import { findRepository } from "@/lib/understanding/repository";
+
+type RepoQuery = { issues?: string | string[]; issuePage?: string | string[]; symbol?: string; symbolPage?: string };
+const symbolPageSize = 50;
 
 export default async function RepoPage({
   params,
   searchParams,
 }: {
   params: Promise<{ owner: string; name: string }>;
-  searchParams: Promise<{ issues?: string | string[]; issuePage?: string | string[] }>;
+  searchParams: Promise<RepoQuery>;
 }) {
   const [{ owner, name }, query] = await Promise.all([params, searchParams]);
   const cleanOwner = owner.trim();
   const cleanName = name.trim();
 
-  const [repo] = await db
-    .select()
-    .from(repos)
-    .where(sql`lower(${repos.owner}) = ${cleanOwner.toLowerCase()} AND lower(${repos.name}) = ${cleanName.toLowerCase()}`)
-    .limit(1);
+  const repo = await findRepository(cleanOwner, cleanName);
 
   const [latestJob] = repo && ["pending", "processing"].includes(repo.status)
     ? await db.select({ id: jobs.id }).from(jobs)
@@ -44,7 +46,7 @@ export default async function RepoPage({
           <IngestButton owner={cleanOwner} name={cleanName} />
         </div>
       ) : repo.status === "ready" ? (
-        <ReadyView repoId={repo.id} repo={repo} />
+        <ReadyView repoId={repo.id} repo={repo} query={query} />
       ) : repo.status === "failed" ? (
         <div className="mt-8">
           <Badge status="failed" />
@@ -84,7 +86,17 @@ function Badge({ status }: { status: string }) {
   );
 }
 
-async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.$inferSelect }) {
+async function ReadyView({ repoId, repo, query }: { repoId: number; repo: typeof repos.$inferSelect; query: RepoQuery }) {
+  const search = typeof query.symbol === "string" ? query.symbol.replaceAll("\0", "").trim().slice(0, 120) : "";
+  const page = typeof query.symbolPage === "string" ? positiveId(query.symbolPage) ?? 1 : 1;
+  const href = repoHref(repo);
+  const symbolPage = (pageNumber: number) => {
+    const params = new URLSearchParams({ symbolPage: String(pageNumber) });
+    if (search) params.set("symbol", search);
+    if (typeof query.issues === "string") params.set("issues", query.issues);
+    if (typeof query.issuePage === "string") params.set("issuePage", query.issuePage);
+    return `${href}?${params}#symbols`;
+  };
   const [counts, total, symbolCounts, symbolRows, discovered] = await Promise.all([
     db
       .select({
@@ -121,9 +133,11 @@ async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.
       })
       .from(symbols)
       .innerJoin(repoFiles, sql`${symbols.fileId} = ${repoFiles.id}`)
-      .where(sql`${symbols.repoId} = ${repoId}`)
-      .orderBy(symbols.name)
-      .limit(100),
+      .where(and(eq(symbols.repoId, repoId), search ? sql`(strpos(lower(${symbols.name}), lower(${search})) > 0
+        OR strpos(lower(${repoFiles.path}), lower(${search})) > 0)` : undefined))
+      .orderBy(symbols.name, symbols.id)
+      .limit(symbolPageSize + 1)
+      .offset((page - 1) * symbolPageSize),
     db
       .select()
       .from(discoveredRepos)
@@ -160,14 +174,16 @@ async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.
           </span>
         )}
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <IngestButton
           owner={repo.owner}
           name={repo.name}
           force
           label="Re-ingest"
         />
-        <span className="text-xs text-muted-foreground">Re-download and re-parse from GitHub</span>
+        <Link href={`${href}/chat`} className="rounded-lg border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted">Ask about the code</Link>
+        <a href="#symbols" className="text-sm underline underline-offset-2">Browse symbols</a>
+        <a href="#issues" className="text-sm underline underline-offset-2">Browse issues</a>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -202,7 +218,7 @@ async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.
         </div>
       </div>
 
-      <div className="rounded-xl border bg-card p-5">
+      <div id="symbols" className="scroll-mt-4 rounded-xl border bg-card p-5">
         <h2 className="font-semibold mb-2">Symbols</h2>
         {totalSymbols === 0 && (
           <p className="text-sm text-muted-foreground">
@@ -211,6 +227,14 @@ async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.
         )}
         {totalSymbols > 0 && (
           <>
+            <form action={`${href}#symbols`} className="mb-4 flex flex-wrap gap-2">
+              <label htmlFor="symbol-search" className="sr-only">Search symbols or files</label>
+              <input id="symbol-search" name="symbol" defaultValue={search} maxLength={120}
+                placeholder="Search names or paths" className="rounded-md border bg-background px-3 py-1.5 text-sm" />
+              {typeof query.issues === "string" && <input type="hidden" name="issues" value={query.issues} />}
+              {typeof query.issuePage === "string" && <input type="hidden" name="issuePage" value={query.issuePage} />}
+              <button type="submit" className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted">Search</button>
+            </form>
             <div className="flex flex-wrap gap-3 mb-4">
               {symbolCounts.map((c) => (
                 <span
@@ -235,9 +259,11 @@ async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.
                   </tr>
                 </thead>
                 <tbody>
-                  {symbolRows.map((s) => (
+                  {symbolRows.slice(0, symbolPageSize).map((s) => (
                     <tr key={s.id} className="border-b border-muted last:border-0">
-                      <td className="py-1 font-mono text-xs">{s.name}</td>
+                      <td className="py-1 font-mono text-xs">
+                        <Link href={`${href}/symbol/${s.id}`} prefetch={false} className="hover:underline">{s.name}</Link>
+                      </td>
                       <td className="py-1">
                         <span className="text-xs rounded-md bg-secondary px-1.5 py-0.5">
                           {s.type}
@@ -254,6 +280,12 @@ async function ReadyView({ repoId, repo }: { repoId: number; repo: typeof repos.
                 </tbody>
               </table>
             </div>
+            {symbolRows.length === 0 && <p className="py-2 text-sm text-muted-foreground">No matching symbols on this page.</p>}
+            {(page > 1 || symbolRows.length > symbolPageSize) && <nav aria-label="Symbol pages" className="mt-3 flex gap-3 text-sm">
+              {page > 1 && <Link href={symbolPage(page - 1)} className="underline">Previous</Link>}
+              <span className="text-muted-foreground">Page {page}</span>
+              {symbolRows.length > symbolPageSize && <Link href={symbolPage(page + 1)} className="underline">Next</Link>}
+            </nav>}
           </>
         )}
       </div>

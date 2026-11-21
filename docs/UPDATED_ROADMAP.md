@@ -23,8 +23,8 @@ No paid API provider is configured. Preserve the user's preference for local/no-
 | 1 | Retrieval corpus/diversity correction — implemented and verified | Existing keyword/vector search | Distinguish application code from archived research/generated content; reduce duplicate evidence; inspect a small verified set of repo questions before/after; preserve baseline comparisons and evidence citations |
 | 2 | Phase 6A snapshots and Phase 6B saved PR evidence, scoring pilot and review controls — implemented | Existing MCP/repo tables; validated pagination; reviewed merged fixes | Preserve issue and reviewed PR snapshots, including after note edits and retractions. Browse cached issues absent from the current open list. Broaden independent evaluation before changing weights. |
 | 3 | Phase 7 ranked file candidates and initial Phase 12 benchmark — implemented, including path signals and static module forwarding | Relevant retrieval, issues, graph, commit/PR file history | Rank files with separate retrieval/graph/history components; benchmark against reviewed pre-fix snapshots; validate evidence on independent cases before using rankings for explanations |
-| 4 | Phase 8 explanations | Ranking, retained source, issue/revision identities; local generator | Structured explanation claims cite supplied file/line/commit evidence; reject invalid citations; revision-aware cache and issue detail route |
-| 5 | Phase 9 understanding UI | Retrieval, graph and explanation context | Symbol drill-down, graph exploration, grounded streaming chat and issue onboarding; no duplicated retrieval pipeline |
+| 4 | Phase 8 explanations — implemented | Ranking, retained source, issue/revision identities; local Ollama | Structured claims, validated citation IDs, revision-aware caching and issue detail |
+| 5 | Phase 9 understanding UI — implemented | Retrieval, graph and shared explanation context | Symbol drill-down, graph exploration, cited streaming chat and issue onboarding |
 | 6 | Identity prerequisite, then Phases 10–11 | Issues, explicit user identity and issue detail | Isolated profile/contribution CRUD, tracking statuses/notes and profile-dependent fit scores |
 
 ## Operational work to preserve
@@ -51,4 +51,6 @@ Explicit PR evidence collection, persistence and manual association are delivere
 
 The repository overview now supports browsing previously open cached issues, editing review notes and retracting associations. Note edits preserve reviewed snapshots and stale-review detection. Manual confirmation records a human association.
 
-Phase 7 ranks cached issues against indexed file inventories and uses bounded symbol-graph proximity and optional ancestor history. The ranker recognizes explicit file references, and ingestion follows static CommonJS and ES module re-export chains. The [development benchmark](RETRIEVAL_EVALUATION.md#issue-to-file-ranking) uses nine reviewed pre-fix snapshots. The next step is to validate evidence on independent cases and choose a local generation model for Phase 8.
+Phase 7 ranks cached issues against indexed file inventories and uses bounded symbol-graph proximity and optional ancestor history. The ranker recognizes explicit file references, and ingestion follows static CommonJS and ES module re-export chains. The [development benchmark](RETRIEVAL_EVALUATION.md#issue-to-file-ranking) uses nine reviewed pre-fix snapshots. Broader independent evaluation remains open.
+
+Phases 8 and 9 use local Ollama generation over bounded, revision-pinned evidence. The next delivery starts with user identity prerequisites for progress tracking.

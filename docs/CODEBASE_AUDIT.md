@@ -65,8 +65,8 @@ The baseline above records the state before the follow-up milestones; it is not 
 | 4 | Direct ESM bindings, static CommonJS and bounded re-export chains | tsconfig aliases, package resolution, dynamic module assignments and complete binding/type analysis |
 | 5 | Keyword/local semantic search and corpus/diversity policy implemented | Unsupported queries, ranking tuning and broader evaluation; no search UI |
 | 6 | Phase 6A implemented | PR-history file signals, score calibration and optional local-model clarity scoring |
-| 7–8 | Phase 7 ranks files by retrieval, graph and optional history | Independent ranking evaluation, explanation generation and caching |
-| 9 | Overview/symbol-table foundation | Drill-down, graph UI, chat and onboarding |
+| 7–8 | Ranked file candidates and citation-validated, revision-aware issue explanations | Independent ranking and explanation-quality evaluation |
+| 9 | Searchable symbols, graph exploration, streaming code chat and issue onboarding | Broader graph and chat quality evaluation |
 | 10–12 | Not implemented | Identity, tracking, personalization and production ranking evaluation |
 
 Initial real-repository comparison ranked archived research HTML, license text and unrelated symbols among matches. The retrieval correction now excludes recognizable reference/generated categories by default and diversifies overlapping evidence, with explicit all/raw modes. It applies at query time to existing stored chunks/vectors and labels result corpora. Exact filters and real before/after checks are in [RETRIEVAL_EVALUATION.md](RETRIEVAL_EVALUATION.md). Unsupported sign-in questions still return unrelated application code; no authentication flow or general search accuracy is claimed. Synthetic synonym tests remain functional checks, not benchmarks.

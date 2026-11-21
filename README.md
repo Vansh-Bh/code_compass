@@ -185,3 +185,22 @@ Run `npm run --silent issues:evaluate` to compare the production scoring heurist
 ## Map an issue to files
 
 After ingesting a repository and refreshing its issues, run `npm run --silent issues:map -- REPO_ID ISSUE_NUMBER --limit 5`. The output lists candidate paths, matched issue file references, retrieval and graph evidence, optional commit history, and the indexed revision. Re-ingest existing snapshots to add CommonJS and ES module re-export edges. [Mapping commands and benchmark](docs/RETRIEVAL_EVALUATION.md#issue-to-file-ranking)
+
+## Explain an issue or ask about code
+
+Apply the explanation-cache migration and install the default local generation model.
+
+```sh
+npm run db:migrate
+ollama pull qwen2.5-coder:7b
+```
+
+Start Ollama and restart the app. `GENERATION_BASE_URL` defaults to `http://localhost:11434`. Set `GENERATION_MODEL` to another installed local model to change the generator. Model names and prompts form part of the cache identity, so use a new local tag when replacing a model whose cached explanations should be regenerated.
+
+- Open a cached issue from the repository overview to load its explanation and onboarding checklist. Citation links open excerpts and relationships tied to the indexed commit. The cache also accounts for issue edits and re-ingestion.
+- Search the overview's symbol list by name or file. Open a symbol to inspect its source, callers, callees, test imports, and a traversable graph.
+- Select **Ask about the code** to stream answers with citations. Chat works with keyword retrieval and also uses local semantic search when the repository's embeddings are available. Follow-up questions use recent turns from the open page.
+
+To include commit subjects in issue evidence, set `GENERATION_HISTORY_ROOT` to a directory with Git checkouts under `OWNER/REPO`. The checkout needs the indexed commit and its history. The ranker uses matching ancestor commits from the indexed revision.
+
+Each generated claim must carry an ID from the supplied evidence, and invalid IDs are rejected before display or caching. The local model still decides whether the evidence supports its interpretation. Open citations to verify behavior before making a change.

@@ -53,8 +53,8 @@ Current verification, with earlier specialized checks retained:
 
 | Check | Result |
 | --- | --- |
-| `npm test` | 41 cases passed |
-| Isolated PostgreSQL/pgvector integration | 20 cases passed |
+| `npm test` | 45 cases passed |
+| Isolated PostgreSQL/pgvector integration | 21 cases passed |
 | TypeScript (`--noEmit --incremental false`) | Passed |
 | Grammar compilation | TypeScript, TSX and JavaScript queries compiled |
 | Lint | Passed with five baseline warnings |
@@ -173,3 +173,11 @@ The parser follows static relative CommonJS bindings and export assignments, nam
 The ranker resolves issue file references against the ingested inventory and reports the matched path separately from retrieved source line ranges. Reviewed public pre-fix snapshots produced a relevant top-five result for seven of nine cases, up from five. Mean reciprocal rank at five improved from 0.370 to 0.593. The benchmark guided the retrieval changes and independent validation remains open. [Ranking methodology and results](RETRIEVAL_EVALUATION.md#issue-to-file-ranking)
 
 The 41 unit tests, 20 isolated PostgreSQL integration tests, TypeScript checks and both production builds passed. Lint retained five existing warnings. The live benchmark completed with the existing archive listener and GitHub MCP shutdown warnings. Database writes were confined to disposable test data.
+
+## Phases 8 and 9 — issue explanations and codebase understanding
+
+Issue detail opens a local Ollama explanation backed by Phase 7 ranked paths, retained line excerpts, static relationships and optional ancestor commit subjects. Migration 0005 caches explanations by issue content, indexed revision, ingestion job and model configuration. Concurrent requests share in-process generation and database uniqueness prevents duplicate cached rows. The cache rejects a result if the issue or snapshot changes before insertion.
+
+Repository pages now provide a searchable symbol directory, symbol detail with connected source and static test imports, and an interactive React Flow graph. Repository chat shares the evidence assembly and citation validator, streaming complete claims after validating their citation IDs. The issue checklist uses cited suggestions and keeps checkbox state in the open page. Citation validation checks the evidence identifiers and locations supplied to Ollama. Interpretation quality still depends on the model and retrieval.
+
+The 45 unit tests, 21 isolated PostgreSQL integration tests, TypeScript and the default Turbopack build passed. Lint retained five existing warnings. Firefox exercised the issue detail and checklist, the cache, symbol filtering, graph-node navigation and streamed chat with the installed `qwen2.5-coder:7b` against a synthetic shipment repository. [Setup and usage](../README.md#explain-an-issue-or-ask-about-code)

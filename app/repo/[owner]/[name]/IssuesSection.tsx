@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import Link from "next/link";
+import { repoHref } from "@/lib/understanding/links";
 import { db } from "@/lib/db/client";
 import { issues, prEvidence, issuePRReviews, type Repo } from "@/lib/db/schema";
 import { editPRReview, type ReviewChange } from "@/lib/issues/edit-pr-review";
@@ -69,7 +70,12 @@ export async function IssuesSection({ repo, owner, name, query }: {
     {reviews.length > MAX_REVIEWS && <p className="text-xs">Showing at most 1,000 saved PR associations for this page.</p>}
     <div className="space-y-3">
       {rows.map((issue) => <article key={issue.id} className="rounded-lg border p-4 space-y-2">
-        <a href={`https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/issues/${issue.number}`} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">#{issue.number} {issue.title}</a>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <Link href={`${repoHref({ owner, name })}/issues/${issue.number}`} prefetch={false}
+            className="break-words font-medium hover:underline">#{issue.number} {issue.title}</Link>
+          <a href={`https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/issues/${issue.number}`} target="_blank"
+            rel="noopener noreferrer" className="text-xs text-muted-foreground hover:underline">GitHub</a>
+        </div>
         <div className="flex flex-wrap gap-2 text-xs">
           <span>Difficulty estimate: {issue.difficultyScore}/100</span>
           <span>Clarity signals: {issue.clarityScore}/100</span>

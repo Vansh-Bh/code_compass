@@ -222,6 +222,95 @@ test("mapping uses exact issue file references and follows persisted CommonJS an
   assert.deepEqual((await rankFiles(repo.id, { title: "guide.md", body: null })).files, []);
 });
 
+test("issue explanations validate and cache evidence by revision and issue text, with repository-scoped chat and symbol reads", async t => {
+  const { explanations, issues } = await import("../lib/db/schema");
+  const { scoreDifficulty } = await import("../lib/scoring/difficulty");
+  const { GET } = await import("../app/api/issues/[id]/explain/route");
+  const { POST } = await import("../app/api/chat/route");
+  const { loadSymbol } = await import("../lib/graph/symbol-detail");
+  const { readNdjson } = await import("../lib/understanding/ndjson");
+  const files = {
+    "src/worker.ts": 'import { processJob } from "./queue";\nexport function worker(){ return processJob(); }',
+    "src/queue.ts": 'export function processJob(){ return "processed"; }',
+    "src/queue.test.ts": 'import { processJob } from "./queue";\nprocessJob();',
+  };
+  await archiveOf(files);
+  const { repo, job } = await jobFor("understand");
+  assert(await runIngestion(job.id));
+  const [issue] = await db.insert(issues).values({
+    repoId: repo.id, number: 42, title: "processJob in src/queue.ts", body: "Explain the queue result.",
+    labels: [], state: "open", ...scoreDifficulty({ body: null, labels: [] }), fetchedAt: new Date(),
+  }).returning();
+  const [queue] = await db.select().from(symbols).where(and(eq(symbols.repoId, repo.id), eq(symbols.name, "processJob")));
+  const detail = await loadSymbol(repo.id, queue.id);
+  assert(detail);
+  assert.equal(detail.code?.lineStart, 1);
+  assert(detail.neighbors.some(row => row.edgeType === "calls" && row.direction === "in" && row.name === "worker"));
+  assert(detail.neighbors.some(row => row.edgeType === "tested_by" && row.direction === "in" && row.path.endsWith(".test.ts")));
+  const { repo: other } = await jobFor("other-snapshot");
+  assert.equal(await loadSymbol(other.id, queue.id), undefined);
+
+  let modelCalls = 0;
+  let invalid = false;
+  const originalFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    if (!String(input).endsWith("/api/chat")) return originalFetch(input, init);
+    modelCalls++;
+    const body = JSON.parse(String(init?.body));
+    const supplied = JSON.parse(body.messages[1].content).evidence;
+    const source = supplied.find((item: { kind: string; path: string }) => item.kind === "source" && item.path === "src/queue.ts");
+    assert(source);
+    const sections = body.format.properties.claims.items.properties.section.enum;
+    const claim = { section: sections.includes("answer") ? "answer" : "start", text: "Inspect the processJob return value.",
+      citations: [invalid ? "fabricated" : source.id] };
+    return new Response(JSON.stringify({ message: { content: JSON.stringify({ claims: [claim] }) }, done: true }) + "\n");
+  });
+  const explain = () => GET(new Request("http://localhost/api/issues/1/explain"), { params: Promise.resolve({ id: String(issue.id) }) });
+  const [first, second] = await Promise.all([explain(), explain()]);
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  const explained = await first.json();
+  assert.deepEqual(await second.json(), explained);
+  assert.equal(explained.revision, revision);
+  assert(explained.evidence.some((item: { kind: string }) => item.kind === "relationship"));
+  assert.equal(modelCalls, 1);
+  assert.deepEqual(await (await explain()).json(), explained);
+  assert.equal(modelCalls, 1);
+
+  await db.update(issues).set({ body: "Check the updated queue result." }).where(eq(issues.id, issue.id));
+  invalid = true;
+  assert.equal((await explain()).status, 502);
+  assert.equal((await db.select().from(explanations).where(eq(explanations.issueId, issue.id))).length, 1);
+  invalid = false;
+  assert.equal((await explain()).status, 200);
+  assert.equal(modelCalls, 3);
+
+  const ask = (repoId: number, question: string) => POST(new Request("http://localhost/api/chat", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repoId, question }),
+  }));
+  assert.equal((await ask(other.id, "What does processJob return?")).status, 409);
+  const noEvidence = await ask(repo.id, "xyzzyundefinedtopic");
+  assert.deepEqual((await Array.fromAsync(readNdjson(noEvidence.body!, 128 * 1024))).map(event => (event as { type: string }).type),
+    ["context", "done"]);
+  const chat = await ask(repo.id, "What does processJob return?");
+  assert.equal(chat.status, 200);
+  assert.match(chat.headers.get("content-type") ?? "", /ndjson/);
+  const events = await Array.fromAsync(readNdjson(chat.body!, 128 * 1024));
+  assert.deepEqual(events.map(event => (event as { type: string }).type), ["context", "claim", "done"]);
+  assert.equal(modelCalls, 4);
+  invalid = true;
+  const rejected = await ask(repo.id, "What does processJob return?");
+  assert.deepEqual((await Array.fromAsync(readNdjson(rejected.body!, 128 * 1024))).map(event => (event as { type: string }).type),
+    ["context", "error"]);
+  invalid = false;
+
+  revision = "e".repeat(40);
+  const [reingest] = await db.insert(jobs).values({ repoId: repo.id }).returning();
+  assert(await runIngestion(reingest.id));
+  assert.equal((await (await explain()).json()).revision, revision);
+  assert.equal(modelCalls, 6);
+});
+
 test("a failure after the first edge batch rolls back every edge and fails the job/repository", async () => {
   const helpers = Array.from({ length: 600 }, (_, i) => `f${i}`);
   await archiveOf({
