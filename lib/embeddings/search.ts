@@ -5,7 +5,8 @@ import { embeddingConfig, embeddingProfile, embedTexts, type EmbeddingConfig } f
 import type { KeywordResult } from "@/lib/retrieval/search";
 
 /** Exact cosine search for the selected corpus in the current snapshot/profile. */
-export async function searchSimilar(query: string, repoId: number, limit = 10, config: EmbeddingConfig = embeddingConfig(), options: SearchOptions = {}): Promise<KeywordResult[]> {
+export async function searchSimilar(query: string, repoId: number, limit = 10, config: EmbeddingConfig = embeddingConfig(),
+  options: SearchOptions & { signal?: AbortSignal } = {}): Promise<KeywordResult[]> {
   if (!Number.isSafeInteger(repoId) || repoId <= 0) throw new RangeError("repoId must be positive");
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new RangeError("limit must be 1–50");
   if (query.length > 1000) throw new RangeError("query must be at most 1000 characters");
@@ -19,7 +20,7 @@ export async function searchSimilar(query: string, repoId: number, limit = 10, c
   const { total, embedded } = coverage.rows[0];
   if (!Number(total)) return [];
   if (total !== embedded) throw new Error(`Embeddings incomplete (${embedded}/${total}); run npm run embed -- ${repoId}`);
-  const { vectors } = await embedTexts([query], config, "query");
+  const { vectors } = await embedTexts([query], config, "query", options.signal);
   return db.transaction(async (tx) => {
     // Repeatable snapshot protects coverage/results if re-ingestion commits now.
     const current = await tx.execute(sql`SELECT count(*)::int AS total, count(e.chunk_id)::int AS embedded

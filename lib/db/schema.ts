@@ -231,6 +231,16 @@ export const issues = pgTable("issues", {
   fetchedAt: timestamp("fetched_at").notNull(),
 }, (t) => [uniqueIndex("issues_repo_number_idx").on(t.repoId, t.number), index("issues_repo_state_idx").on(t.repoId, t.state)]);
 
+export const explanations = pgTable("explanations", {
+  id: serial("id").primaryKey(),
+  issueId: integer("issue_id").notNull().references(() => issues.id, { onDelete: "cascade" }),
+  cacheKey: text("cache_key").notNull(),
+  revision: text("revision").notNull(),
+  content: jsonb("content").$type<import("@/lib/explain/types").Claim[]>().notNull(),
+  evidence: jsonb("evidence").$type<import("@/lib/explain/types").Evidence[]>().notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("explanations_issue_cache_idx").on(t.issueId, t.cacheKey)]);
+
 export const prEvidence = pgTable("pr_evidence", {
   id: serial("id").primaryKey(),
   repoId: integer("repo_id").notNull().references(() => repos.id, { onDelete: "cascade" }),

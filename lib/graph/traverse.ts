@@ -4,9 +4,8 @@ import { sql } from "drizzle-orm";
 import { db } from "../db/client";
 
 /**
- * Graph traversal over `symbol_edges` via recursive CTEs. No UI consumes these
- * yet — Phase 7 (ranking) and Phase 9 (visualization) will read the table
- * through helpers like these; until then they power the debug/verify script.
+ * Graph traversal over `symbol_edges` for repository views, evidence assembly,
+ * and graph diagnostics.
  */
 
 export interface GraphSymbol {
@@ -77,26 +76,32 @@ export interface Neighbor {
   type: string;
   path: string;
   lineStart: number;
+  lineEnd: number;
   edgeType: string;
   /** "out" = this symbol points at the neighbor; "in" = neighbor points here. */
   direction: "out" | "in";
 }
 
 /** All one-hop neighbors of `symbolId`, both directions, all edge types. */
-export async function getNeighbors(symbolId: number): Promise<Neighbor[]> {
-  const { rows } = await db.execute(sql`
+export async function getNeighbors(symbolId: number, options: {
+  repoId?: number; limit?: number; database?: Pick<typeof db, "execute">;
+} = {}): Promise<Neighbor[]> {
+  const { repoId, limit, database = db } = options;
+  const { rows } = await database.execute(sql`
     WITH pairs AS (
       SELECT from_symbol_id AS a, to_symbol_id AS b, edge_type AS et
       FROM symbol_edges
       WHERE from_symbol_id = ${symbolId} OR to_symbol_id = ${symbolId}
     )
-    SELECT DISTINCT n.id, n.name, n.type, f.path, n.line_start,
+    SELECT DISTINCT n.id, n.name, n.type, f.path, n.line_start, n.line_end,
       p.et AS edge_type,
       CASE WHEN p.a = ${symbolId} THEN 'out' ELSE 'in' END AS direction
     FROM pairs p
     JOIN symbols n ON n.id = CASE WHEN p.a = ${symbolId} THEN p.b ELSE p.a END
-    JOIN repo_files f ON f.id = n.file_id
-    ORDER BY n.name
+    JOIN repo_files f ON f.id = n.file_id AND f.repo_id = n.repo_id
+    WHERE ${repoId === undefined ? sql`true` : sql`n.repo_id = ${repoId}`}
+    ORDER BY n.name, n.id, edge_type, direction
+    ${limit === undefined ? sql`` : sql`LIMIT ${limit}`}
   `);
   return rows.map((r: Record<string, unknown>) => ({
     id: Number(r.id),
@@ -104,6 +109,7 @@ export async function getNeighbors(symbolId: number): Promise<Neighbor[]> {
     type: String(r.type),
     path: String(r.path),
     lineStart: Number(r.line_start),
+    lineEnd: Number(r.line_end),
     edgeType: String(r.edge_type),
     direction: r.direction as "out" | "in",
   }));

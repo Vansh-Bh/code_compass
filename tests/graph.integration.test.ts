@@ -417,7 +417,7 @@ test("migration command records upgrades once and rolls back failed SQL with its
     await runMigrations(client, path.resolve("migrations"), (line) => log.push(line));
     assert(log.includes("Database is up to date."));
     const rows = await client.query("SELECT name FROM codecompass_migrations ORDER BY name");
-    assert.deepEqual(rows.rows.map((r) => r.name), ["0001_retrieval.sql", "0002_embeddings.sql", "0003_issues.sql", "0004_pr_evidence.sql"]);
+    assert.deepEqual(rows.rows.map((r) => r.name), ["0001_retrieval.sql", "0002_embeddings.sql", "0003_issues.sql", "0004_pr_evidence.sql", "0005_explanations.sql"]);
     const file = path.join(dir, "9999_failure.sql");
     await fs.writeFile(file, "BEGIN; CREATE TABLE migration_rollback_probe(id integer); SELECT * FROM codecompass_nonexistent_table; COMMIT;");
     await assert.rejects(runMigrations(client, dir, () => {}), /Migration failed/);
