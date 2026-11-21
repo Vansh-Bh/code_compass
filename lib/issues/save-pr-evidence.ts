@@ -3,12 +3,13 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { repos, issues, prEvidence, issuePRReviews } from "@/lib/db/schema";
 import { collectPREvidence, type PREvidenceSource } from "./pr-evidence";
+import { isReviewNote } from "./review-note";
 
 /** Fetch before opening a write transaction. A failed fetch never overwrites evidence. */
 export async function savePREvidence(source: PREvidenceSource, owner: string, name: string, number: number,
   review?: { issueNumber: number; confirmed: boolean; note: string }) {
   if (review && (!review.confirmed || !Number.isSafeInteger(review.issueNumber) || review.issueNumber <= 0
-    || !review.note.trim() || review.note.length > 2000)) throw new Error("Review requires a positive issue number, explicit confirmation and a note (1–2,000 characters)");
+    || !isReviewNote(review.note))) throw new Error("Review requires a positive issue number, explicit confirmation and a note (1–2,000 characters)");
   const report = await collectPREvidence(source, owner, name, number);
   const [normalizedOwner, normalizedName] = report.repository.split("/");
   const { fetchedAt, ...content } = report;

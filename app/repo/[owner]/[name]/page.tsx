@@ -8,10 +8,12 @@ import { eq, and } from "drizzle-orm";
 
 export default async function RepoPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ owner: string; name: string }>;
+  searchParams: Promise<{ issues?: string | string[]; issuePage?: string | string[] }>;
 }) {
-  const { owner, name } = await params;
+  const [{ owner, name }, query] = await Promise.all([params, searchParams]);
   const cleanOwner = owner.trim();
   const cleanName = name.trim();
 
@@ -61,7 +63,7 @@ export default async function RepoPage({
           </div>
         </div>
       )}
-      <IssuesSection repo={repo} owner={cleanOwner} name={cleanName} />
+      <IssuesSection repo={repo} owner={cleanOwner} name={cleanName} query={query} />
     </main>
   );
 }

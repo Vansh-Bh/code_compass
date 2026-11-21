@@ -1,4 +1,4 @@
-# Issue intelligence: Phase 6A
+# Issue intelligence
 
 This milestone adds real GitHub issues to repository overviews, including repositories that have never been ingested. It is independent of source ingestion, retrieval and embeddings. No paid API or generative model is used.
 
@@ -13,7 +13,7 @@ This milestone adds real GitHub issues to repository overviews, including reposi
 2. Restart the app with `npm run dev` (and the ingestion worker if needed).
 3. Open a repository from discovery (or `/repo/<owner>/<name>`) and click **Refresh issues** in its Open issues section. Ingestion and embedding generation are not required.
 
-A successful refresh caches the open list and timestamp. The UI displays up to 100 issues ordered by difficulty estimate, shows the total count, and links titles to GitHub. Description previews are plain escaped text. Labels, clarity/difficulty estimates, and expandable scoring reasons are shown. Refresh failures leave the old data visible and display a retryable error. An empty successful response is distinct from never having fetched issues.
+A successful refresh caches the open list and timestamp. The UI shows the total count and lists 100 issues per page, ordered by difficulty estimate. Titles link to GitHub, and each card shows a text preview, labels, and expandable scoring reasons. Refresh failures leave the old data visible and display a retryable error. An empty successful response is distinct from never having fetched issues.
 
 ## API and persistence
 
@@ -77,7 +77,13 @@ Use the actual issue number and your own review note. The issue must be cached i
 
 The command fetches and validates the full PR before opening a write transaction, then atomically upserts evidence and any explicit review. Failures preserve existing evidence and associations. `pr_evidence` stores the latest successful snapshot; `issue_pr_reviews` stores the exact snapshot, fingerprint, note and time approved for each issue/PR pair. Repeated saves reuse identity. Changed evidence makes an existing review stale until explicitly confirmed again; its prior snapshot stays available. Source re-ingestion and missing-open issue updates do not erase these records. Deleting the repository cascades to them.
 
-Repository pages show confirmed links under the existing visible open-issue cards: GitHub URL, reviewed commit IDs, merged/open/closed state, file count, first 20 changed paths, review note and stale warning. At most 1,000 associations are loaded for the current 100 visible issues. Evidence saved without a confirmed association is currently accessible through the CLI/database rather than an independent UI list. Closed issues are retained in storage but not displayed by the current open-issue list. Review retraction and an interactive review editor remain follow-up work.
+## Browse issues and manage reviews
+
+**Open** shows the latest open snapshot. **Previously open** shows cached issues absent from that snapshot, including issues that were closed, deleted, or transferred. Use the issue link to check its current status on GitHub. Issues that have never appeared in an open snapshot are outside this view. Both lists page independently at 100 issues per page. If a refresh moves an issue between views, its review follows it.
+
+Expand a reviewed PR to see its reviewed commits, merge state, note, and first 20 changed paths. **Edit note** updates the note on the existing confirmation. Its approved snapshot, original review time, and any stale warning are preserved. To confirm the latest evidence, rerun the CLI with `--save --issue NUMBER --confirm --note REASON` after reviewing it. **Retract association** prompts for confirmation and removes the link for that issue. The saved PR evidence and its reviews on other issues stay available. When another tab or the CLI changes a review before you submit, reload the page to see the current review.
+
+The page shows up to 1,000 reviewed associations for the visible issues. Standalone saved snapshots remain queryable in the database. Review controls use the app's existing single-user local model and require migration 0004 only.
 
 ## Scoring evaluation on merged fixes
 
