@@ -5,13 +5,16 @@ import { github } from "../lib/mcp/github-client";
 export const clarityLevels = { minimal: 0, actionable: 1, detailed: 2 } as const;
 export const scopeLevels = { small: 0, moderate: 1, involved: 2 } as const;
 
-interface ReviewedIssueCase {
+export interface PinnedIssueCase {
   repository: `${string}/${string}`;
   issue: number;
   pull: number;
   issueInputSha256: string;
   baseSha: string;
   headSha: string;
+}
+
+interface ReviewedIssueCase extends PinnedIssueCase {
   clarity: keyof typeof clarityLevels;
   scope: keyof typeof scopeLevels;
   review: string;
@@ -119,20 +122,21 @@ export const reviewedIssueCases = [
   },
 ] as const satisfies readonly ReviewedIssueCase[];
 
-export async function loadReviewedCase(example: ReviewedIssueCase) {
+export async function loadReviewedCase(example: PinnedIssueCase) {
   const [owner, name] = example.repository.split("/");
   const issueUrl = `https://github.com/${example.repository}/issues/${example.issue}`;
   const issue = await github.getIssue(owner, name, example.issue);
   const labels = issue.labels.map(label => label.name).sort();
-  const issueInputSha256 = createHash("sha256")
-    .update(JSON.stringify({ title: issue.title, body: issue.body, labels }))
-    .digest("hex");
-  if (issue.state !== "closed" || issueInputSha256 !== example.issueInputSha256) {
+  const fingerprint = (body: string | null) => createHash("sha256")
+    .update(JSON.stringify({ title: issue.title, body, labels })).digest("hex");
+  const matchingBody = fingerprint(issue.body) === example.issueInputSha256 ||
+    (!issue.body && fingerprint(issue.body === null ? "" : null) === example.issueInputSha256);
+  if (issue.state !== "closed" || !matchingBody) {
     throw new Error(`Issue differs from the reviewed snapshot: ${issueUrl}`);
   }
   const evidence = await collectPREvidence(github, owner, name, example.pull);
   if (!evidence.merged || evidence.baseSha !== example.baseSha || evidence.headSha !== example.headSha) {
     throw new Error(`PR differs from the reviewed merge: ${evidence.url}`);
   }
-  return { owner, name, issueUrl, issue, labels, issueInputSha256, evidence };
+  return { owner, name, issueUrl, issue, labels, issueInputSha256: example.issueInputSha256, evidence };
 }

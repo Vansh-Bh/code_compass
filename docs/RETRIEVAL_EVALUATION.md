@@ -73,3 +73,26 @@ To compare Git history, pass `--history-root /path/to/checkouts`, with a Git rep
 The November 20, 2026 baseline used real base snapshots and shallow Git fetches with depth 60 for the history comparison. Graph proximity moved a relevant file earlier in one case. History produced commit evidence with the same aggregate top-five metrics. Both Express documentation cases and the Preact memoized error-recovery case missed their changed paths. This set guided ranking development, so use it as a development benchmark. Independent evaluation and live semantic relevance remain open.
 
 The November 21 rerun used the same nine pre-fix snapshots. The qualified filename put `jsx-runtime/src/index.d.ts` first for the declaration issue. The public guide URL put `en/guide/writing-middleware.md` first for the redirect issue. The Preact error-recovery case and Express API documentation case still missed. For the latter, the linked overview pages ranked ahead of the changed method-specific files. [Preact declaration issue](https://github.com/preactjs/preact/issues/4980), [Express guide issue](https://github.com/expressjs/expressjs.com/issues/2140), [Express API documentation issue](https://github.com/expressjs/expressjs.com/issues/2038)
+
+## Independent golden dataset
+
+The [golden dataset](../golden-dataset.json) contains nine manually reviewed issue/fix pairs across p-limit, p-map, accepts and node-glob. Each record pins a closed issue's title, body and sorted labels by hash and records the merged PR's base and head commits. Empty and absent issue bodies compare equivalently because GitHub REST and MCP represent title-only issues differently. The expected paths identify the primary source, declaration or documentation changes seen in the fix. Tests and snapshots that only verify the fix are omitted. This set was selected without ranking results.
+
+Set up the [disposable PostgreSQL/pgvector database](DEVELOPMENT_PROGRESS.md#reproducing-tests) and configure GitHub MCP. The runner uses the production ingestion pipeline, checks that each expected path belongs to the pre-fix side of the PR, scores the production ranker at the base revision, and removes each temporary repository when its case finishes.
+
+```sh
+npm run --silent eval -- --k 5 > /tmp/codecompass-golden.json
+```
+
+Recall@K divides retrieved relevant files by all reviewed targets. Precision@K divides retrieved relevant files by K, even when fewer files are returned. MRR@K averages the reciprocal position of the first relevant result and assigns zero to misses. The report averages the metrics across cases, records the dataset hash and score weights, and lists expected paths omitted from the ingested inventory. Those paths count as misses. Keyword-only results and keyword plus graph results use the same reviewed targets. The previous development benchmark remains available through `issues:map-evaluate`.
+
+Use `--dataset FILE` to evaluate a reviewed subset or a new dataset, and `--history-root DIR` to compare Git history from checkouts arranged as `OWNER/REPO`. Add `--explain` with local Ollama running to collect production explanations, their evidence and citations, per-case source and cited-source recall, and answered, abstained and error counts. Explanations use the production context limit. Explanation recall averages completed cases, including abstentions. It measures which reviewed files were supplied and cited as source excerpts. Inspect the attached claims and evidence to assess factual support.
+
+| November 21, 2026 run | Recall@5 | MRR@5 | Precision@5 | Cases with a hit |
+| --- | ---: | ---: | ---: | ---: |
+| Keyword retrieval | 0.889 | 0.498 | 0.267 | 9 of 9 |
+| Keyword + graph | 0.833 | 0.485 | 0.244 | 8 of 9 |
+
+Graph proximity moved the iterable concurrency fix's runtime file from fifth to third. In the node-glob typo case it displaced the README from fourth to outside the top five, leaving both targets outside the cutoff. All reviewed files were present in the indexed inventories. These results cover this small dataset. [p-map concurrency issue](https://github.com/sindresorhus/p-map/issues/76), [node-glob typo issue](https://github.com/isaacs/node-glob/issues/623)
+
+An optional smoke run with local `qwen2.5-coder:7b` produced cited explanations for two cases. Mean source recall was 0.750 and mean cited-source recall was 0.500. The node-glob case supplied one of its two reviewed files and cited neither. [p-limit scheduling issue](https://github.com/sindresorhus/p-limit/issues/22), [node-glob typo issue](https://github.com/isaacs/node-glob/issues/623)

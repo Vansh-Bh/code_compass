@@ -1,0 +1,115 @@
+[
+  {
+    "repo": "sindresorhus/p-limit",
+    "issue_number": 29,
+    "pull_number": 30,
+    "issue_input_sha256": "0ae62560c35b55a6e612a74eab0e3b9796db17d88f161e884399516f07f3ae42",
+    "base_sha": "0038c559658ad75445de4b3a8c6e0167129e813c",
+    "head_sha": "9707fb748918ee03d454f3c03716b60fc3f96d91",
+    "expected_files": [
+      "index.d.ts"
+    ],
+    "review": "The report identifies a declaration/runtime export mismatch. The fix rewrites the public declaration to match the module export."
+  },
+  {
+    "repo": "sindresorhus/p-limit",
+    "issue_number": 22,
+    "pull_number": 28,
+    "issue_input_sha256": "04ea4b5afd330afd867e7ed465a7ed6d4943acb1dd991e2f2e6e2a249af82914",
+    "base_sha": "a11f02bc5c04490b7c3de2663d866c211fb915ea",
+    "head_sha": "08619f65984f7c5bd6a6e9013d723c2414d801e1",
+    "expected_files": [
+      "index.js"
+    ],
+    "review": "The runtime can invoke tasks immediately when capacity is available. The fix changes enqueueing to defer execution consistently."
+  },
+  {
+    "repo": "sindresorhus/p-limit",
+    "issue_number": 18,
+    "pull_number": 20,
+    "issue_input_sha256": "ea5e1a4949354941a18b6b5e583b9508748a56d0791713255a75d5c01428e2d6",
+    "base_sha": "6d7a2253a33248572aa87a56bc4af9e3fe247232",
+    "head_sha": "5b8dec447097d895f49e669a52eb9c46b0ca5f8f",
+    "expected_files": [
+      "index.js",
+      "index.d.ts"
+    ],
+    "review": "The requested queue-clearing method is implemented in the limiter and added to its public types."
+  },
+  {
+    "repo": "sindresorhus/p-map",
+    "issue_number": 51,
+    "pull_number": 58,
+    "issue_input_sha256": "b8b367c0ded58cff169212990984b8531d45f3ac04c529b1cc57fd0440cdc848",
+    "base_sha": "735d80e928f083c9399e5f741eb1b3cabd0ac1ba",
+    "head_sha": "902158c51f694f7b38bde17f53cdf2707bb60709",
+    "expected_files": [
+      "index.js",
+      "index.d.ts"
+    ],
+    "review": "The fix introduces cancellation in the mapper and exposes the abort signal option in the public types."
+  },
+  {
+    "repo": "sindresorhus/p-map",
+    "issue_number": 38,
+    "pull_number": 39,
+    "issue_input_sha256": "48daddd8061b7a18c7a2c7ca9d32390c68e14ceec802b91645ba2dbd30ef51e7",
+    "base_sha": "4b5f9e7b0f6b94eb725ea7bbacb267ebc3c92e20",
+    "head_sha": "b2eca042ef439c50698d271a4d471104e94e0e42",
+    "expected_files": [
+      "index.js",
+      "index.d.ts"
+    ],
+    "review": "The feature lets a mapper omit an item. The fix handles the skip marker at runtime and reflects it in the return type."
+  },
+  {
+    "repo": "sindresorhus/p-map",
+    "issue_number": 20,
+    "pull_number": 46,
+    "issue_input_sha256": "1fe9ced52edd8160fb5071e55d4cbacbf9dbc9bf70abbd28885acd579adb5946",
+    "base_sha": "5ee5d9370053e148741c394586c1a8c4086da622",
+    "head_sha": "c9e71126c0a94ef36cb0d3ac24d656a4ad6ee71f",
+    "expected_files": [
+      "index.js",
+      "index.d.ts"
+    ],
+    "review": "The feature allows async-iterable input. The fix updates iteration in the mapper and accepts async iterables in its public types."
+  },
+  {
+    "repo": "sindresorhus/p-map",
+    "issue_number": 76,
+    "pull_number": 77,
+    "issue_input_sha256": "cb7d457c7b17f631c43f978927e97afd0a30c29731673f17eb1f5564f8722761",
+    "base_sha": "a38d5a7180ba9ecd6a02e37ec5cc6ae11f3433ac",
+    "head_sha": "088f1a5035c3667ce77ec5dd90a97ffe608255a6",
+    "expected_files": [
+      "index.js"
+    ],
+    "review": "The report reproduces a concurrency overshoot with async input. The fix changes how the iterable mapper reserves and releases concurrent work."
+  },
+  {
+    "repo": "jshttp/accepts",
+    "issue_number": 67,
+    "pull_number": 72,
+    "issue_input_sha256": "f429ad7d8fb2985d720c476ae7bf36a52bc778aed0ce743bc58525aa94d1e2cd",
+    "base_sha": "fa67a8b165b0648722231ebcf8aa3480ee2a37e5",
+    "head_sha": "0dfabf300221ad5720b0f24896f8629bbe3b317f",
+    "expected_files": [
+      "index.js"
+    ],
+    "review": "The reported API documentation mismatch is corrected in the accepts function’s source comment."
+  },
+  {
+    "repo": "isaacs/node-glob",
+    "issue_number": 623,
+    "pull_number": 631,
+    "issue_input_sha256": "def90335fdd1d500e26f3757ca65f57cbc09c3e547d2898a245950a5847b092a",
+    "base_sha": "de93864afaddd7dd44282d6065d506e0c4de14da",
+    "head_sha": "7e190e8776a7fa66fba40827de5f9effd1c52f9d",
+    "expected_files": [
+      "README.md",
+      "src/bin.mts"
+    ],
+    "review": "The same typo appears in the README and in the CLI help source. Both are corrected by the merged fix."
+  }
+]

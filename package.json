@@ -12,12 +12,13 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --import ./scripts/node-register.mjs --test --test-isolation=none tests/graph.test.ts tests/retrieval.test.ts tests/embeddings.test.ts tests/issues.test.ts tests/explanation.test.ts tests/contributions.test.ts",
+    "test": "node --import ./scripts/node-register.mjs --test --test-isolation=none tests/graph.test.ts tests/retrieval.test.ts tests/embeddings.test.ts tests/issues.test.ts tests/explanation.test.ts tests/contributions.test.ts tests/evaluation.test.ts",
     "test:integration": "node --import ./scripts/node-register.mjs --test --test-isolation=none tests/graph.integration.test.ts",
     "issues:pr": "node --import ./scripts/node-register.mjs scripts/pr-evidence.ts",
     "issues:evaluate": "node --import ./scripts/node-register.mjs scripts/evaluate-issues.ts",
     "issues:map": "node --import ./scripts/node-register.mjs scripts/map-issue.ts",
-    "issues:map-evaluate": "node --import ./scripts/node-register.mjs scripts/evaluate-issue-mapping.ts"
+    "issues:map-evaluate": "node --import ./scripts/node-register.mjs scripts/evaluate-issue-mapping.ts",
+    "eval": "node --import ./scripts/node-register.mjs scripts/eval.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",

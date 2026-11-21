@@ -53,7 +53,7 @@ Current verification, with earlier specialized checks retained:
 
 | Check | Result |
 | --- | --- |
-| `npm test` | 48 cases passed |
+| `npm test` | 50 cases passed |
 | Isolated PostgreSQL/pgvector integration | 22 cases passed |
 | TypeScript (`--noEmit --incremental false`) | Passed |
 | Grammar compilation | TypeScript, TSX and JavaScript queries compiled |
@@ -189,3 +189,9 @@ Migration 0006 adds local accounts, hashed expiring sessions, per-account skill 
 Issue detail now links into private progress tracking, and the progress dashboard groups entries by status. Profile edits update fit estimates shown on issue cards and issue detail. The fit calculation uses the current heuristic difficulty, self-reported skill levels, and a language match when both inputs are known. [Account setup and fit formula](../README.md#track-contributions-and-personalize-issue-fit)
 
 The 48 unit tests, 22 disposable PostgreSQL integration tests, TypeScript checks and production build passed. Lint retained five existing warnings. Migration 0006 created its tables on the disposable schema and reran cleanly. Firefox confirmed registration and sign-out, private progress for two accounts, status and notes editing, bookmark removal, and a fixture fit estimate that changed from 40% to 95% after updating the profile.
+
+## Phase 12 — independent golden evaluation
+
+The new `eval` command and the existing development benchmark now share production ingestion, ranking and metric calculations. Nine separately reviewed issue/fix pairs pin pre-fix commits and primary changed files. Reports include per-case targets and results, macro-averaged top-K metrics, the dataset fingerprint, and optional explanation source coverage. Missing reviewed files count against recall. A title-only issue exposed GitHub MCP's omitted-body format, which the issue adapter now accepts as empty.
+
+All 50 unit tests, 22 isolated PostgreSQL integration tests, TypeScript checks and the Turbopack production build passed. Lint retained five existing warnings. The full live benchmark found a relevant top-five file in eight of nine cases with the production graph ranking and nine of nine with keyword retrieval. A two-case local Ollama run exercised the optional explanation report. [Run and interpret the benchmark](RETRIEVAL_EVALUATION.md#independent-golden-dataset)

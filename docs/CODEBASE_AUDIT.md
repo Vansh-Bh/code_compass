@@ -68,7 +68,7 @@ The baseline above records the state before the follow-up milestones; it is not 
 | 7–8 | Ranked file candidates and citation-validated, revision-aware issue explanations | Independent ranking and explanation-quality evaluation |
 | 9 | Searchable symbols, graph exploration, streaming code chat and issue onboarding | Broader graph and chat quality evaluation |
 | 10–11 | Local accounts, private contribution tracking and profile-based fit estimates | Broader calibration of fit scores |
-| 12 | Initial development benchmarks | Independent retrieval, mapping and explanation-quality evaluation |
+| 12 | Independent reviewed ranking dataset and optional explanation source coverage | More repository diversity, claim-level factual review and fit calibration |
 
 Initial real-repository comparison ranked archived research HTML, license text and unrelated symbols among matches. The retrieval correction now excludes recognizable reference/generated categories by default and diversifies overlapping evidence, with explicit all/raw modes. It applies at query time to existing stored chunks/vectors and labels result corpora. Exact filters and real before/after checks are in [RETRIEVAL_EVALUATION.md](RETRIEVAL_EVALUATION.md). Unsupported sign-in questions still return unrelated application code; no authentication flow or general search accuracy is claimed. Synthetic synonym tests remain functional checks, not benchmarks.
 

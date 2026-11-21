@@ -130,6 +130,14 @@ test("issue mapping ranks retrieval, graph and ancestor history evidence at one 
     ranked: { recall: 1, reciprocalRank: 0.5, precision: 0.2 },
     retrievalOnly: { recall: 0, reciprocalRank: 0, precision: 0 },
   });
+  await assert.rejects(evaluateMapping(ranking, fixed, 5, ["new.ts"]), /pre-fix changes/);
+  const reviewed = await evaluateMapping(ranking, {
+    ...fixed, changedFileCount: fixed.changedFileCount + 1,
+    files: [...fixed.files, { path: "unindexed.ts", previousPath: null, status: "modified", additions: 1, deletions: 0 }],
+  }, 5, ["helper.ts", "unindexed.ts"]);
+  assert.deepEqual(reviewed.relevant, ["helper.ts", "unindexed.ts"]);
+  assert.deepEqual(reviewed.unavailable, ["unindexed.ts"]);
+  assert.equal(reviewed.metrics?.ranked.recall, 0.5);
 
   await db.insert(issues).values({ ...issue, repoId: repo.id, number: 101, labels: [], state: "open",
     ...scoreDifficulty({ body: null, labels: [] }), fetchedAt: new Date() });

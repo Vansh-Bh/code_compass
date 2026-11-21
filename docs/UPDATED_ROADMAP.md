@@ -26,7 +26,7 @@ No paid API provider is configured. Preserve the user's preference for local/no-
 | 4 | Phase 8 explanations — implemented | Ranking, retained source, issue/revision identities; local Ollama | Structured claims, validated citation IDs, revision-aware caching and issue detail |
 | 5 | Phase 9 understanding UI — implemented | Retrieval, graph and shared explanation context | Symbol drill-down, graph exploration, cited streaming chat and issue onboarding |
 | 6 | Local identity and Phases 10–11 — implemented | Issues and issue detail | Account-scoped profiles, contribution statuses and notes, and personalized issue fit estimates |
-| 7 | Phase 12 broader evaluation | Retrieval, mapping, generated answers and fit estimates | Independent examples and reproducible measures of relevance and explanation quality |
+| 7 | Phase 12 independent evaluation harness — implemented | Production ranking, reviewed fixes and optional local explanations | Reproducible ranking metrics and explanation source coverage on held-out issue/fix pairs |
 
 ## Operational work to preserve
 
@@ -55,3 +55,5 @@ The repository overview now supports browsing previously open cached issues, edi
 Phase 7 ranks cached issues against indexed file inventories and uses bounded symbol-graph proximity and optional ancestor history. The ranker recognizes explicit file references, and ingestion follows static CommonJS and ES module re-export chains. The [development benchmark](RETRIEVAL_EVALUATION.md#issue-to-file-ranking) uses nine reviewed pre-fix snapshots. Broader independent evaluation remains open.
 
 Phases 8 and 9 use local Ollama generation over bounded, revision-pinned evidence. Phases 10 and 11 add local accounts, a private progress dashboard, and issue fit estimates that update with the signed-in user's skills. [Account setup and tracking](../README.md#track-contributions-and-personalize-issue-fit)
+
+Phase 12 adds a reviewed golden dataset and a reproducible benchmark. Follow-up evaluation can expand the set across more projects and manually assess the factual support of model claims. [Independent benchmark](RETRIEVAL_EVALUATION.md#independent-golden-dataset)

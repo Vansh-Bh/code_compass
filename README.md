@@ -217,3 +217,7 @@ Run `npm run db:migrate` to apply migration 0006. Open **Account** and create a 
 - In **Profile**, enter languages and rate your backend, Git, and open-source experience. The repository issue list and issue detail display your updated fit estimate. Your profile can be edited or removed there.
 
 Fit combines self-reported readiness and the issue's existing difficulty estimate. Readiness uses backend, Git, and open-source levels with weights of 40%, 30%, and 30%. The score starts at 65 and adjusts by 0.55 points per point of readiness above or below estimated difficulty. When both your languages and the repository's primary language are known, a match adds 8 points and a mismatch subtracts 8 points. The result is rounded and bounded to 0–100. Treat the percentage as a heuristic estimate.
+
+## Evaluate issue-to-file ranking
+
+With a disposable PostgreSQL database configured in `TEST_DATABASE_URL` and GitHub MCP available, run `npm run --silent eval > /tmp/codecompass-golden.json`. The report scores nine reviewed issue/fix pairs against pre-fix snapshots. Use `--k` to select the cutoff and `--explain` to measure how often the local model receives and cites the reviewed files. [Dataset, setup, and metric definitions](docs/RETRIEVAL_EVALUATION.md#independent-golden-dataset)
