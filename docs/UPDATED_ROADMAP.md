@@ -1,6 +1,6 @@
 # CodeCompass updated roadmap
 
-Updated 2026-11-20. Based on the [codebase audit](CODEBASE_AUDIT.md). The [original Phase 0–12 plans](original-plan/) remain historical intent; this file defines current priorities. Implementation and verification history belong in [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md).
+Updated 2026-11-21. Based on the [codebase audit](CODEBASE_AUDIT.md). The [original Phase 0–12 plans](original-plan/) remain historical intent; this file defines current priorities. Implementation and verification history belong in [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md).
 
 ## Completed foundation
 
@@ -8,7 +8,7 @@ Updated 2026-11-20. Based on the [codebase audit](CODEBASE_AUDIT.md). The [origi
 | --- | --- | --- |
 | Phase 0 discovery | Cached repository cards and contribution signals | In-process refresh, heuristic qualification, error handling |
 | Phase 2 MCP | GitHub tool wrappers and singleton stdio transport | REST exceptions and response/pagination validation |
-| Phase 4A graph correctness | Binding/export validation, exact ownership, inheritance and bounded traversal | Aliases through tsconfig, barrels, CommonJS and full scope/type resolution |
+| Phase 4A graph correctness | Binding/export validation, exact ownership, inheritance, bounded traversal, static CommonJS and ESM re-export resolution | tsconfig aliases, package resolution, dynamic module assignments and full scope/type resolution |
 | Phase 1B reliable ingestion | Queue, separate worker, deduplication, session locks and atomic snapshots | Hung-worker timeout policy, archive budgets and long parsing transactions |
 | Phase 5A keyword retrieval | Retained bounded text, immutable revisions, chunks and search | Corpus classification and relevance tuning |
 | Phase 5B local embeddings | Local Ollama, pgvector, resumable batches, comparison and disconnect/context recovery | Real-repo ranking quality, dedicated embedding-job UI/scheduling |
@@ -21,8 +21,8 @@ No paid API provider is configured. Preserve the user's preference for local/no-
 | Priority | Work | Dependencies | Acceptance criteria |
 | --- | --- | --- | --- |
 | 1 | Retrieval corpus/diversity correction — implemented and verified | Existing keyword/vector search | Distinguish application code from archived research/generated content; reduce duplicate evidence; inspect a small verified set of repo questions before/after; preserve baseline comparisons and evidence citations |
-| 2 | Phase 6A snapshots and Phase 6B saved PR evidence and scoring pilot — implemented; review workflow follow-ups next | Existing MCP/repo tables; validated pagination; reviewed merged fixes | Preserve issue and reviewed PR snapshots; support review editing, retraction and closed-issue browsing; broaden independent evaluation before changing weights |
-| 3 | Remaining graph support, Phase 7 and initial Phase 12 | Relevant retrieval, issues, graph, commit/PR file history | Address module patterns needed by evaluation repos; rank files with separate retrieval/graph/history components; call production ranking on 5–10 verified issue/fix cases with Recall@K, MRR and Precision@K |
+| 2 | Phase 6A snapshots and Phase 6B saved PR evidence, scoring pilot and review controls — implemented | Existing MCP/repo tables; validated pagination; reviewed merged fixes | Preserve issue and reviewed PR snapshots, including after note edits and retractions. Browse cached issues absent from the current open list. Broaden independent evaluation before changing weights. |
+| 3 | Phase 7 ranked file candidates and initial Phase 12 benchmark — implemented, including path signals and static module forwarding | Relevant retrieval, issues, graph, commit/PR file history | Rank files with separate retrieval/graph/history components; benchmark against reviewed pre-fix snapshots; validate evidence on independent cases before using rankings for explanations |
 | 4 | Phase 8 explanations | Ranking, retained source, issue/revision identities; local generator | Structured explanation claims cite supplied file/line/commit evidence; reject invalid citations; revision-aware cache and issue detail route |
 | 5 | Phase 9 understanding UI | Retrieval, graph and explanation context | Symbol drill-down, graph exploration, grounded streaming chat and issue onboarding; no duplicated retrieval pipeline |
 | 6 | Identity prerequisite, then Phases 10–11 | Issues, explicit user identity and issue detail | Isolated profile/contribution CRUD, tracking statuses/notes and profile-dependent fit scores |
@@ -35,7 +35,7 @@ No paid API provider is configured. Preserve the user's preference for local/no-
 - Never run fixture writes against application data. Integration testing uses a disposable `_test` database.
 - Address archive download/extraction budgets, hung-worker policy, migration/recovery deployment practices and WASM/query asset tracing before broader deployment.
 - Re-ingestion replaces current snapshots and vectors; source retention is bounded and no historical archive is maintained. Model/profile changes require indexing again.
-- Recheck the default Turbopack build outside the known worker-port restriction. Webpack is a verified alternative, not a changed project default.
+- The default Turbopack build passed outside the sandbox's worker-port restriction. Webpack also passed.
 
 ## Scope of the next change
 
@@ -49,4 +49,6 @@ Refresh-button regression coverage now includes older/missing props and current-
 
 Explicit PR evidence collection, persistence and manual association are delivered through the CLI and issue cards. The [scoring pilot](ISSUE_INTELLIGENCE.md#scoring-evaluation-on-merged-fixes) evaluated heuristic-v1 on nine reviewed merged fixes. Difficulty agreed with fix-scope ordering in 10 of 26 pairs, reversed 10 and tied 6. Keep the current weights until a larger, independently reviewed set covers more issue and fix types.
 
-Preserve reviewed snapshots and stale-review detection during calibration. Add review retraction/editor and closed-issue browsing before expanding the review workflow. Manual confirmation records a human association; it does not establish a GitHub closing relationship.
+The repository overview now supports browsing previously open cached issues, editing review notes and retracting associations. Note edits preserve reviewed snapshots and stale-review detection. Manual confirmation records a human association.
+
+Phase 7 ranks cached issues against indexed file inventories and uses bounded symbol-graph proximity and optional ancestor history. The ranker recognizes explicit file references, and ingestion follows static CommonJS and ES module re-export chains. The [development benchmark](RETRIEVAL_EVALUATION.md#issue-to-file-ranking) uses nine reviewed pre-fix snapshots. The next step is to validate evidence on independent cases and choose a local generation model for Phase 8.

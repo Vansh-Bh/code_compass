@@ -178,4 +178,10 @@ Run `npm run issues:pr -- expressjs/serve-static 247` (substitute the repository
 
 PR evidence can now be saved with `--save` after applying migration 0004. Explicit issue associations require `--issue NUMBER --confirm --note "your review reason"`; confirmed evidence appears under visible issue cards. See [saving and review instructions](docs/ISSUE_INTELLIGENCE.md#save-pr-evidence-and-review-an-association).
 
+On the repository page, switch to **Previously open** to find retained issues absent from the latest open snapshot. Expand a reviewed PR to edit its note or retract the association. [Review controls and issue views](docs/ISSUE_INTELLIGENCE.md#browse-issues-and-manage-reviews)
+
 Run `npm run --silent issues:evaluate` to compare the production scoring heuristic with nine reviewed merged fixes. The command reads public GitHub data through MCP and emits JSON with scores, reasons, reviewed scope and commit-pinned changed files. See the [evaluation rubric and results](docs/ISSUE_INTELLIGENCE.md#scoring-evaluation-on-merged-fixes).
+
+## Map an issue to files
+
+After ingesting a repository and refreshing its issues, run `npm run --silent issues:map -- REPO_ID ISSUE_NUMBER --limit 5`. The output lists candidate paths, matched issue file references, retrieval and graph evidence, optional commit history, and the indexed revision. Re-ingest existing snapshots to add CommonJS and ES module re-export edges. [Mapping commands and benchmark](docs/RETRIEVAL_EVALUATION.md#issue-to-file-ranking)

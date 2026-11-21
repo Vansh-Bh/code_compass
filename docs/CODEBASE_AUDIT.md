@@ -62,10 +62,10 @@ The baseline above records the state before the follow-up milestones; it is not 
 | 1 | Phase 1B delivered; full phase partial | Dependency inventory, paste-URL form, archive/time limits, parser diagnostics, shorter transactions |
 | 2 | Implemented with deviations | REST archive/revision/metadata exceptions; stronger response validation and issue pagination |
 | 3 | Substantial TS/JS support | More syntax/languages and structured parse diagnostics |
-| 4 | Phase 4A delivered; full graph partial | Barrel exports, tsconfig aliases, CommonJS, complete binding/type analysis |
+| 4 | Direct ESM bindings, static CommonJS and bounded re-export chains | tsconfig aliases, package resolution, dynamic module assignments and complete binding/type analysis |
 | 5 | Keyword/local semantic search and corpus/diversity policy implemented | Unsupported queries, ranking tuning and broader evaluation; no search UI |
 | 6 | Phase 6A implemented | PR-history file signals, score calibration and optional local-model clarity scoring |
-| 7–8 | Not implemented | Ranking/history signals and explanations/caching |
+| 7–8 | Phase 7 ranks files by retrieval, graph and optional history | Independent ranking evaluation, explanation generation and caching |
 | 9 | Overview/symbol-table foundation | Drill-down, graph UI, chat and onboarding |
 | 10–12 | Not implemented | Identity, tracking, personalization and production ranking evaluation |
 
@@ -86,3 +86,7 @@ Phase 6B now has a bounded, read-only PR evidence CLI in `scripts/pr-evidence.ts
 Phase 6B persistence milestone: migration 0004 adds latest PR snapshots and manually confirmed issue/PR review snapshots. Saving is explicit through the CLI. The overview renders reviewed evidence and detects changed fingerprints; failed collection/transactions preserve prior data. Calibration, automatic similarity, review retraction/editor and closed-issue browsing remain incomplete. No difficulty weights changed.
 
 The [Phase 6B scoring pilot](ISSUE_INTELLIGENCE.md#scoring-evaluation-on-merged-fixes) compares the production heuristic with nine reviewed merged fixes and checks a changed-file-count baseline. The CLI pins issue inputs and PR commits. Product scoring remains on heuristic-v1 pending broader calibration.
+
+The [issue views and review controls](ISSUE_INTELLIGENCE.md#browse-issues-and-manage-reviews) expose previously cached issues, preserve the approved snapshot during note edits and retract associations independently of the saved PR evidence. Repository-scoped, conditional writes reject changes submitted from an outdated form.
+
+Phase 7 adds a CLI-accessible ranker with retrieval, file proximity over persisted symbol edges, and optional ancestor commit matches. The initial Phase 12 benchmark uses reviewed PR base commits. [Ranking behavior and limits](RETRIEVAL_EVALUATION.md#issue-to-file-ranking)

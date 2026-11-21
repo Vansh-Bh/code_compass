@@ -3,6 +3,8 @@ import { after, before, beforeEach, test, mock } from "node:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { config } from "dotenv";
 import * as tar from "tar";
 import { eq, sql, and } from "drizzle-orm";
@@ -68,6 +70,90 @@ async function jobFor(name: string) {
 }
 const names = (rows: { name: string }[]) => rows.map((s) => s.name).sort();
 
+test("issue mapping ranks retrieval, graph and ancestor history evidence at one revision", async (t) => {
+  const { rankFiles } = await import("../lib/mapping/rank-files");
+  const { evaluateMapping } = await import("../lib/mapping/evaluate");
+  const { collectPREvidence } = await import("../lib/issues/pr-evidence");
+  const { issues } = await import("../lib/db/schema");
+  const { scoreDifficulty } = await import("../lib/scoring/difficulty");
+  const checkout = await fs.mkdtemp(path.join(tmp, "mapping-history-"));
+  const git = async (...args: string[]) => (await promisify(execFile)("git", [
+    "-C", checkout, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    "-c", "commit.gpgsign=false", ...args,
+  ])).stdout.trim();
+  const files = {
+    "entry.ts": 'import { assist } from "./helper"; export function quartzroute(){ return assist(); }',
+    "helper.ts": 'import { finish } from "./leaf"; export function assist(){ return finish(); }',
+    "leaf.ts": "export function finish(){ return true; }",
+    "prior.ts": "export function previous(){ return 1; }",
+    "future.ts": "export function upcoming(){ return 2; }",
+  };
+  await git("init");
+  await git("commit", "--allow-empty", "-m", "Start fixture");
+  await fs.writeFile(path.join(checkout, "prior.ts"), files["prior.ts"]);
+  await git("add", "prior.ts");
+  await git("commit", "-m", "Quartzroute maintenance");
+  const prior = await git("rev-parse", "HEAD");
+  for (const [file, content] of Object.entries(files)) await fs.writeFile(path.join(checkout, file), content);
+  await git("add", ".");
+  await git("commit", "-m", "Base snapshot");
+  revision = await git("rev-parse", "HEAD");
+  await fs.appendFile(path.join(checkout, "future.ts"), "\n");
+  await git("commit", "-am", "Quartzroute future fix");
+  await archiveOf(files);
+  const { repo, job } = await jobFor("mapping");
+  assert(await runIngestion(job.id));
+  const issue = { title: "Quartzroute", body: null };
+  const ranking = await rankFiles(repo.id, issue, { checkout, expectedRevision: revision, limit: 5 });
+  assert.deepEqual(ranking.retrievalBaseline, ["entry.ts"]);
+  assert.deepEqual(ranking.files.map(file => file.path), ["entry.ts", "helper.ts", "leaf.ts", "prior.ts"]);
+  assert.equal(ranking.files[0].components.retrieval, 1);
+  assert.equal(ranking.files[1].graphHops, 1);
+  assert.equal(ranking.files[2].graphHops, 2);
+  assert.deepEqual(ranking.files[3].priorCommits, [prior]);
+  assert.deepEqual((await rankFiles(repo.id, issue)).files.map(file => file.path), ["entry.ts", "helper.ts", "leaf.ts"]);
+  const focus = await rankFiles(repo.id, { title: "quartzRoute", body: "assist finish" });
+  assert.equal(focus.retrievalBaseline[0], "entry.ts");
+  await assert.rejects(rankFiles(repo.id, issue, { expectedRevision: "b".repeat(40) }), /Expected ingested revision/);
+
+  const fixed = await collectPREvidence({
+    async readPullRequest(_owner, _repo, number, method) {
+      return method === "get" ? { number, title: "Fix", body: "", state: "closed", merged: true, changed_files: 2,
+        head: { sha: await git("rev-parse", "HEAD") }, base: { sha: revision } }
+        : [{ filename: "helper.ts", status: "modified" }, { filename: "new.ts", status: "added" }];
+    },
+  }, owner, repo.name, 1);
+  const evaluation = await evaluateMapping(ranking, fixed, 5);
+  assert.deepEqual(evaluation.relevant, ["helper.ts"]);
+  assert.deepEqual(evaluation.unavailable, ["new.ts"]);
+  assert.deepEqual(evaluation.metrics, {
+    ranked: { recall: 1, reciprocalRank: 0.5, precision: 0.2 },
+    retrievalOnly: { recall: 0, reciprocalRank: 0, precision: 0 },
+  });
+
+  await db.insert(issues).values({ ...issue, repoId: repo.id, number: 101, labels: [], state: "open",
+    ...scoreDifficulty({ body: null, labels: [] }), fetchedAt: new Date() });
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    "--import", "./scripts/node-register.mjs", "scripts/map-issue.ts", String(repo.id), "101",
+    "--checkout", checkout, "--limit", "5",
+  ]);
+  assert.deepEqual(JSON.parse(stdout), ranking);
+
+  const { embeddingConfig } = await import("../lib/embeddings/provider");
+  const { indexEmbeddings } = await import("../lib/embeddings/index");
+  await assert.rejects(rankFiles(repo.id, issue, { semantic: true }), /Embeddings incomplete/);
+  const config = embeddingConfig();
+  const vector = Array.from({ length: config.dimensions }, (_, index) => Number(index === 0));
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    const request = JSON.parse(String(options.body));
+    return Response.json({ embeddings: request.input.map(() => vector), prompt_eval_count: 1 });
+  });
+  await indexEmbeddings(repo.id, config);
+  const semantic = await rankFiles(repo.id, issue, { semantic: true });
+  assert.equal(semantic.method, "semantic");
+  assert.equal(semantic.files[0].components.retrieval, 1);
+});
+
 test("fixture ingestion persists bindings, traverses chains/cycles, and replaces old graph on re-ingestion", async () => {
   await archiveOf({
     "main.ts": 'import def, { branch as aliased } from "./util.js"; import * as ns from "./util.js"; export function entry(){ def(); aliased(); ns.leaf(); }',
@@ -111,6 +197,29 @@ test("fixture ingestion persists bindings, traverses chains/cycles, and replaces
   assert.equal(replacement.symbolCount, 1); assert.equal(replacement.edgeCount, 0);
   assert.deepEqual(await getCallers(id("middle")), []);
   assert.deepEqual((await db.select().from(symbols).where(eq(symbols.repoId, repo.id))).map((s) => s.name), ["only"]);
+});
+
+test("mapping uses exact issue file references and follows persisted CommonJS and re-export edges", async () => {
+  const { rankFiles } = await import("../lib/mapping/rank-files");
+  await archiveOf({
+    "src/start.cjs": 'const { invoke } = require("./barrel"); function entry(){ invoke(); }',
+    "src/barrel.ts": 'export { finish as invoke } from "./impl";',
+    "src/impl.ts": 'export function finish(){}',
+    "docs/guide.md": "Setup overview",
+    "examples/guide.md": "Example overview",
+    "docs/archive/obsolete.md": "Old overview",
+  });
+  const { repo, job } = await jobFor("path-references");
+  assert(await runIngestion(job.id));
+  const issue = { title: "See `src/start.cjs:1` and docs/guide.md.", body: "Also docs/archive/obsolete.md" };
+  const ranking = await rankFiles(repo.id, issue);
+  assert.deepEqual(ranking.retrievalBaseline, ["src/start.cjs", "docs/guide.md"]);
+  assert.deepEqual(ranking.files.map(file => [file.path, file.pathReference, file.graphHops]), [
+    ["src/start.cjs", "src/start.cjs", null], ["docs/guide.md", "docs/guide.md", null],
+    ["src/impl.ts", null, 1],
+  ]);
+  assert.equal(ranking.files[1].evidence, null);
+  assert.deepEqual((await rankFiles(repo.id, { title: "guide.md", body: null })).files, []);
 });
 
 test("a failure after the first edge batch rolls back every edge and fails the job/repository", async () => {
@@ -585,4 +694,57 @@ test("saved PR evidence preserves reviews, marks changed snapshots stale and rol
   await db.delete(repos).where(eq(repos.id,repo.id));
   assert.equal((await db.select().from(prEvidence)).length,0);
   assert.equal((await db.select().from(issuePRReviews)).length,0);
+});
+
+test("editing and retracting a retained issue's PR review preserves evidence and rejects stale forms", async () => {
+  const { editPRReview } = await import("../lib/issues/edit-pr-review");
+  const { savePREvidence } = await import("../lib/issues/save-pr-evidence");
+  const { issues, prEvidence, issuePRReviews } = await import("../lib/db/schema");
+  const { scoreDifficulty } = await import("../lib/scoring/difficulty");
+  const { repo } = await jobFor("pr-review-edit");
+  const [issue, otherIssue] = await db.insert(issues).values([7, 8].map(number => ({
+    repoId: repo.id, number, title: `Issue ${number}`, body: null, labels: [],
+    state: "not_open" as const, ...scoreDifficulty({ body: null, labels: [] }), fetchedAt: new Date(),
+  }))).returning();
+  let title = "Reviewed";
+  const source = {
+    async readPullRequest(_owner: string, _repo: string, number: number, method: string) {
+      return method === "get" ? {
+        number, title, body: "", merged: true, state: "closed", changed_files: 1,
+        head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) },
+      } : [{ filename: "src/fix.ts", status: "modified", additions: 1 }];
+    },
+  };
+  await savePREvidence(source, owner, repo.name, 12, { issueNumber: 7, confirmed: true, note: "Reviewed diff" });
+  await savePREvidence(source, owner, repo.name, 12, { issueNumber: 8, confirmed: true, note: "Other association" });
+  title = "Latest evidence";
+  await savePREvidence(source, owner, repo.name, 12);
+  const findReview = async (issueId = issue.id) =>
+    (await db.select().from(issuePRReviews).where(eq(issuePRReviews.issueId, issueId)))[0];
+  const original = await findReview();
+  const [latest] = await db.select().from(prEvidence).where(eq(prEvidence.repoId, repo.id));
+  const target = { ...original, repoId: repo.id };
+  assert.notEqual(original.fingerprint, latest.fingerprint);
+  for (const note of ["   ", "x".repeat(2001)]) {
+    assert.match((await editPRReview(target, { type: "edit", note }))!, /1–2,000/);
+  }
+  assert.match((await editPRReview({ ...target, repoId: repo.id + 1 }, { type: "retract" }))!, /changed or was retracted/);
+  assert.deepEqual(await findReview(), original);
+
+  const results = await Promise.all([
+    editPRReview(target, { type: "edit", note: " First edit " }),
+    editPRReview(target, { type: "edit", note: " Second edit " }),
+  ]);
+  const savedIndex = results.indexOf(null);
+  assert.notEqual(savedIndex, -1);
+  assert.match(results[1 - savedIndex]!, /changed or was retracted/);
+  const edited = await findReview();
+  assert.deepEqual(edited, { ...original, note: savedIndex === 0 ? "First edit" : "Second edit" });
+  assert.match((await editPRReview(target, { type: "retract" }))!, /changed or was retracted/);
+
+  const editedTarget = { ...edited, repoId: repo.id };
+  assert.equal(await editPRReview(editedTarget, { type: "retract" }), null);
+  assert.equal(await findReview(), undefined);
+  assert.equal((await findReview(otherIssue.id)).note, "Other association");
+  assert.deepEqual((await db.select().from(prEvidence).where(eq(prEvidence.repoId, repo.id)))[0], latest);
 });

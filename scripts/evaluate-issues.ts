@@ -1,9 +1,7 @@
-import { createHash } from "node:crypto";
 import { config } from "dotenv";
-import { collectPREvidence } from "../lib/issues/pr-evidence";
 import { github } from "../lib/mcp/github-client";
 import { scoreDifficulty } from "../lib/scoring/difficulty";
-import { clarityLevels, reviewedIssueCases, scopeLevels } from "./issue-difficulty-cases";
+import { clarityLevels, loadReviewedCase, reviewedIssueCases, scopeLevels } from "./issue-difficulty-cases";
 
 function compareOrder(rows: { reviewed: number; measured: number }[]) {
   const result = { agreed: 0, reversed: 0, tied: 0 };
@@ -21,21 +19,7 @@ function compareOrder(rows: { reviewed: number; measured: number }[]) {
 }
 
 async function evaluateCase(example: typeof reviewedIssueCases[number]) {
-  const [owner, repo] = example.repository.split("/");
-  const issueUrl = `https://github.com/${example.repository}/issues/${example.issue}`;
-  const issue = await github.getIssue(owner, repo, example.issue);
-  const labels = issue.labels.map((label) => label.name).sort();
-  const issueInputSha256 = createHash("sha256")
-    .update(JSON.stringify({ title: issue.title, body: issue.body, labels }))
-    .digest("hex");
-  if (issue.state !== "closed" || issueInputSha256 !== example.issueInputSha256) {
-    throw new Error(`Issue differs from the reviewed snapshot: ${issueUrl}`);
-  }
-
-  const evidence = await collectPREvidence(github, owner, repo, example.pull);
-  if (!evidence.merged || evidence.baseSha !== example.baseSha || evidence.headSha !== example.headSha) {
-    throw new Error(`PR differs from the reviewed merge: ${evidence.url}`);
-  }
+  const { issue, issueUrl, labels, issueInputSha256, evidence } = await loadReviewedCase(example);
 
   return {
     issue: { url: issueUrl, title: issue.title, labels, inputSha256: issueInputSha256 },

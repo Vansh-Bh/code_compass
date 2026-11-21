@@ -4,7 +4,7 @@ Updated 2026-11-20. This file owns implementation history and verification. The 
 
 ## Current state
 
-Discovery, MCP transport, queued ingestion, TS/JS analysis, code relationships, retained content, keyword search and local semantic search are implemented to the limits documented in the audit. Phase 6A adds issue refresh and heuristic signals. Phase 6B adds saved PR evidence, manual associations and a nine-case scoring pilot. Phases 7–8 and 10–12 are unimplemented, and Phase 9 has an overview and symbol table only. Retrieval includes bounded corpus and diversity filters. The user's no-paid-API preference persists.
+Discovery, MCP transport, queued ingestion, TS/JS analysis, code relationships, retained content, keyword search and local semantic search are implemented to the limits documented in the audit. Phase 6 adds issue refresh, heuristic signals and reviewed PR evidence. Phase 7 has a CLI ranking baseline, and Phase 12 has an initial file-ranking benchmark. Phases 8 and 10–11 are unimplemented, and Phase 9 has an overview and symbol table. Retrieval includes bounded corpus and diversity filters. The user's no-paid-API preference persists.
 
 ## Original audit and completed milestones
 
@@ -53,13 +53,13 @@ Current verification, with earlier specialized checks retained:
 
 | Check | Result |
 | --- | --- |
-| `npm test` | 35 cases passed |
-| Isolated PostgreSQL/pgvector integration | 17 cases passed |
+| `npm test` | 41 cases passed |
+| Isolated PostgreSQL/pgvector integration | 20 cases passed |
 | TypeScript (`--noEmit --incremental false`) | Passed |
 | Grammar compilation | TypeScript, TSX and JavaScript queries compiled |
 | Lint | Passed with five baseline warnings |
 | Webpack production build | Passed during feature implementation |
-| Default Turbopack build | Blocked in the execution environment by worker port-binding permission; default unchanged |
+| Default Turbopack build | Passed outside the sandbox's worker-port restriction |
 | Migration runner | Initial recording, reruns, checksum rejection and DDL/history rollback passed |
 | Live local Ollama | Synonym fixtures and previously failing context batch verified |
 
@@ -82,7 +82,7 @@ The runner rejects a missing test URL, names without `_test`, and a test databas
 
 ## Remaining work
 
-Phase 6B has saved PR evidence, manual associations and a nine-case scoring pilot. Review editing, retraction, closed-issue browsing and broader calibration remain open. Unsupported retrieval queries can still return unrelated application code, so later ranking must combine separate retrieval/graph/history signals and use production-code evaluation. Explanations need validated citations and a local generation-model decision. Deployment still needs bounded archives, hung-worker policy, parser asset tracing, structured parse diagnostics, large-repo transaction tuning and CI. Do not introduce paid API dependencies without changing the user's stated preference.
+Phase 6B has saved PR evidence, editable manual associations, previously open issue browsing and a nine-case scoring pilot. Broader calibration remains open. Phase 7 needs independent ranking evaluation before Phase 8 uses its results. Explanations need validated citations and a local generation-model decision. Deployment still needs bounded archives, hung-worker policy, parser asset tracing, structured parse diagnostics, large-repo transaction tuning and CI. Do not introduce paid API dependencies without changing the user's stated preference.
 
 ### Cleanup verification
 
@@ -153,3 +153,23 @@ Use `npm run db:migrate`, restart the app and follow the issue-intelligence save
 Reviewed nine merged issue/fix pairs across three public repositories and added `npm run --silent issues:evaluate` to rerun the production scorer against the reviewed inputs. The CLI checks the issue snapshot fingerprint and merged PR commits, then reports the complete changed-file evidence and pairwise results. In this sample, clarity ordered 17 of 20 comparable pairs correctly with three ties. Difficulty agreed on 10 of 26 pairs, reversed 10 and tied six. The [evaluation notes](ISSUE_INTELLIGENCE.md#scoring-evaluation-on-merged-fixes) record the rubric and case-by-case results.
 
 Verified all nine cases through the read-only GitHub MCP server. A local MCP fixture confirmed that changed issue text, changed PR commits and a mismatched issue identity produce errors without emitting JSON. The 35 unit tests, TypeScript and lint passed, with five existing lint warnings. The command requires no database and product scores stay on heuristic-v1.
+
+## Phase 6B review controls and issue views (2026-11-20)
+
+Repository pages now offer paginated **Open** and **Previously open** views. Review notes can be edited independently of the confirmed PR snapshot and confirmation time. Retraction removes only the selected association after confirmation. An atomic, repository-scoped comparison prevents old forms from overwriting newer reviews. The existing migration 0004 covers these changes.
+
+The 35 unit tests, 18 disposable PostgreSQL integration tests, TypeScript and the Webpack production build passed. Lint retained five existing warnings. Firefox checks against the production build covered a never-fetched page, switching views, paging to a retained issue, rejecting a blank note, saving over a stale PR snapshot, canceling and confirming retraction, and out-of-range page clamping. A database check confirmed the PR snapshot remained after retraction. All writes used the disposable database.
+
+## Phase 7 ranking baseline and initial Phase 12 benchmark
+
+`issues:map` ranks files on demand from the cached issue and indexed revision, with separate retrieval, graph and history evidence. `issues:map-evaluate` compares the production ranker against changed paths from nine reviewed merged fixes on their base commits. [Commands, scoring and results](RETRIEVAL_EVALUATION.md#issue-to-file-ranking)
+
+The 35 unit tests, 19 disposable PostgreSQL integration tests, TypeScript and the Webpack production build passed. Lint retained five existing warnings. The new integration case checks the CLI, title identifier priority, two-hop expansion, ancestor-only history, semantic mode with a fixture provider, and evaluation metrics. The nine-case live benchmark completed with Git history and produced a relevant top-five hit for five cases. The existing scoring CLI reproduced its previous JSON after the case loader was shared. Live ingestion emitted listener warnings while processing public archives.
+
+## Phase 7 file references and module resolution (2026-11-21)
+
+The parser follows static relative CommonJS bindings and export assignments, named ES module re-exports and bounded star chains. Resolution preserves the original symbol identity, handles cycles and suppresses ambiguous targets. Dynamic loads, computed export access, namespace-object forwarding and full lexical/type analysis remain outside the supported patterns. Re-ingestion populates the new graph edges with the existing schema.
+
+The ranker resolves issue file references against the ingested inventory and reports the matched path separately from retrieved source line ranges. Reviewed public pre-fix snapshots produced a relevant top-five result for seven of nine cases, up from five. Mean reciprocal rank at five improved from 0.370 to 0.593. The benchmark guided the retrieval changes and independent validation remains open. [Ranking methodology and results](RETRIEVAL_EVALUATION.md#issue-to-file-ranking)
+
+The 41 unit tests, 20 isolated PostgreSQL integration tests, TypeScript checks and both production builds passed. Lint retained five existing warnings. The live benchmark completed with the existing archive listener and GitHub MCP shutdown warnings. Database writes were confined to disposable test data.

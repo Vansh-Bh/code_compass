@@ -46,13 +46,60 @@ for (const kind of ["typescript", "tsx", "javascript"] as const) {
   });
 }
 
-test("private/nested declarations, externals, barrels and default object methods are not guessed", () => {
+test("private/nested declarations, externals and default object methods are not guessed", () => {
   const { edges } = graph({
-    "main.ts": 'import { hidden, nested, forwarded } from "./util"; import obj from "./util"; import { x } from "external"; function run(){ hidden(); nested(); forwarded(); obj.hidden(); x(); }',
-    "util.ts": 'function hidden() {} function container(){ function nested(){} } export { forwarded } from "./other"; export default {};',
-    "other.ts": 'export function forwarded() {}',
+    "main.ts": 'import { hidden, nested } from "./util"; import obj from "./util"; import { x } from "external"; function run(){ hidden(); nested(); obj.hidden(); x(); }',
+    "util.ts": 'function hidden() {} function container(){ function nested(){} } export default {};',
   });
   assert.deepEqual(edges, []);
+});
+
+test("named, default and star re-exports resolve to original declarations through cycles", () => {
+  const { labels } = graph({
+    "main.ts": 'import def, { run, shared, conflict, typeFn, wrapped } from "./barrel"; function entry(){ def(); run(); shared(); conflict(); typeFn(); wrapped(); }',
+    "barrel.ts": 'export * from "./cycle"; export * from "./named"; export * from "./other"; export { run as default } from "./named"; export * as wrapped from "./named"; export type { typeFn } from "./leaf";',
+    "cycle.ts": 'export * from "./barrel";',
+    "named.ts": 'import { work as local } from "./leaf"; export { local as run }; export { shared, conflict } from "./leaf";',
+    "other.ts": 'export { shared } from "./leaf"; export function conflict() {} export function wrapped() {}',
+    "leaf.ts": 'export default function privateDefault(){} export function work(){} export function shared(){} export function conflict(){} export function typeFn(){}',
+  });
+  assert.deepEqual(labels.filter(label => label.includes(" calls ")).sort(), [
+    "main.ts:entry calls leaf.ts:shared", "main.ts:entry calls leaf.ts:work",
+  ]);
+  assert(labels.includes("main.ts:./barrel imports leaf.ts:typeFn"));
+});
+
+test("explicit re-exports take precedence and export-star excludes default", () => {
+  const { labels } = graph({
+    "main.ts": 'import missing, { work } from "./barrel"; function entry(){ work(); missing(); }',
+    "barrel.ts": 'export * from "./first"; export * from "./second"; export { work } from "./second";',
+    "first.ts": 'export default function first(){} export function work(){}',
+    "second.ts": 'export function work(){}',
+  });
+  assert.deepEqual(labels.filter(label => label.includes(" calls ")), ["main.ts:entry calls second.ts:work"]);
+});
+
+test("CommonJS bindings follow forwarded module values and named properties", () => {
+  const { labels } = graph({
+    "main.cjs": 'var create = require("./index"); const { extra: aliased, inline } = require("./index"); const direct = require("./index").named; function entry(){ create(); create.extra(); aliased(); inline(); direct(); create.discarded(); }',
+    "index.cjs": 'module.exports = require("./impl"); exports.discarded = () => {};',
+    "impl.cjs": 'function create(){} function extra(){} exports.discarded = () => {}; exports = module.exports = create; exports.extra = extra; module.exports.inline = () => {}; module.exports.named = require("./other").work;',
+    "other.cjs": 'module.exports = { work() {} };',
+  }, "javascript");
+  assert.deepEqual(labels.filter(label => label.includes(" calls ")).sort(), [
+    "main.cjs:entry calls impl.cjs:create", "main.cjs:entry calls impl.cjs:extra",
+    "main.cjs:entry calls impl.cjs:inline", "main.cjs:entry calls other.cjs:work",
+  ]);
+});
+
+test("CommonJS leaves dynamic modules, shadowed loader declarations and object exports uncalled", () => {
+  const { labels } = graph({
+    "main.cjs": 'const dynamic = require(path); const object = require("./util"); const overwritten = require("./wrapper"); function entry(){ dynamic.work(); object(); object.work(); overwritten.work(); }',
+    "util.cjs": 'function work(){} module.exports = { work };',
+    "wrapper.cjs": 'module.exports = require("./util"); module.exports.work = false;',
+    "shadow.cjs": 'function require(){} const reference = require("./util"); function entry(){ reference.work(); }',
+  }, "javascript");
+  assert.deepEqual(labels.filter(label => label.includes(" calls ")), ["main.cjs:entry calls util.cjs:work"]);
 });
 
 test("source offsets distinguish same-line declarations, imports and class methods", () => {

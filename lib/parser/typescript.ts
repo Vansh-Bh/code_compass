@@ -37,7 +37,7 @@ export interface ParsedSymbol {
 
 /** A raw, unresolved relationship found in one file. Resolution to real
  *  symbol ids happens in lib/graph/resolve.ts, after symbols are inserted. */
-export type RawEdgeKind = "call" | "member_call" | "extends" | "implements" | "import";
+export type RawEdgeKind = "call" | "member_call" | "extends" | "implements" | "import" | "reexport";
 
 export interface RawEdge {
   kind: RawEdgeKind;
@@ -45,10 +45,14 @@ export interface RawEdge {
   name: string;
   /** member_call only: the receiver (`this`, `super`, an import binding…). */
   object?: string;
-  /** import only: module specifier as written (quotes stripped). */
+  /** Import or re-export module specifier as written (quotes stripped). */
   module?: string;
   localName?: string;
-  importKind?: "named" | "default" | "namespace";
+  importKind?: "named" | "default" | "namespace" | "require";
+  /** reexport only: the public name, omitted for export-star forwarding. */
+  exportName?: string;
+  /** CommonJS module.exports forwarding also exposes the module value. */
+  commonJS?: boolean;
   typeOnly?: boolean;
   /** 1-based diagnostic line; index is used for precise symbol containment. */
   line: number;
@@ -167,13 +171,17 @@ export function parseSource(
 
   try {
     const symbols = extractSymbols(tree.rootNode, runtime.queries[kind], kind);
+    const imports = extractImports(tree.rootNode);
     addDefaultSymbols(tree.rootNode, symbols, kind);
     markExports(tree.rootNode, symbols);
+    const commonJS = extractCommonJS(tree.rootNode, symbols, imports, kind);
     return {
       symbols,
       edges: [
         ...extractQueryEdges(tree.rootNode, runtime.edgeQueries[kind]),
-        ...extractImports(tree.rootNode),
+        ...imports,
+        ...extractReexports(tree.rootNode, imports, symbols),
+        ...commonJS,
         ...extractHeritageEdges(tree.rootNode),
       ],
     };
@@ -222,7 +230,7 @@ function addDefaultSymbols(root: SyntaxNode, symbols: ParsedSymbol[], language: 
   }
 }
 
-/** Only local exports: re-exports from another module are deliberately deferred. */
+/** Direct declarations and local export aliases. */
 function markExports(root: SyntaxNode, symbols: ParsedSymbol[]) {
   const expose = (name: string, exported: string) => {
     const matches = symbols.filter((s) => s.topLevel && s.type !== "import" && s.name === name);
@@ -250,6 +258,166 @@ function markExports(root: SyntaxNode, symbols: ParsedSymbol[]) {
       }
     }
   }
+}
+
+function extractReexports(root: SyntaxNode, imports: RawEdge[], symbols: ParsedSymbol[]): RawEdge[] {
+  const out: RawEdge[] = [];
+  const localBindings = new Map(imports.map(edge => [edge.localName, edge]));
+  const localNames = new Set(symbols.filter(symbol => symbol.topLevel && symbol.type !== "import").map(symbol => symbol.name));
+  for (const statement of root.namedChildren) {
+    if (statement?.type !== "export_statement" || statement.hasError) continue;
+    const source = statement.childForFieldName("source");
+    const modulePath = source?.text.slice(1, -1);
+    const typeOnly = statement.children.some(node => node?.type === "type");
+    const clause = statement.namedChildren.find(node => node?.type === "export_clause");
+    const namespace = statement.namedChildren.find(node => node?.type === "namespace_export");
+    const anchor = { kind: "reexport" as const, index: statement.startIndex, line: statement.startPosition.row + 1 };
+    if (clause) {
+      for (const spec of clause.namedChildren) {
+        const name = spec?.childForFieldName("name");
+        if (!spec || !name) continue;
+        const binding = !modulePath && !localNames.has(name.text) ? localBindings.get(name.text) : undefined;
+        const targetModule = modulePath ?? binding?.module;
+        if (!targetModule || binding?.importKind === "namespace") continue;
+        out.push({ ...anchor, name: binding?.name ?? name.text, module: targetModule,
+          exportName: spec.childForFieldName("alias")?.text ?? name.text,
+          typeOnly: typeOnly || binding?.typeOnly || spec.children.some(node => node?.type === "type") });
+      }
+    } else if (namespace?.firstNamedChild) {
+      out.push({ ...anchor, name: "*", exportName: namespace.firstNamedChild.text });
+    } else if (modulePath && statement.children.some(node => node?.type === "*")) {
+      out.push({ ...anchor, name: "*", module: modulePath, typeOnly });
+    }
+  }
+  return out;
+}
+
+function member(node: SyntaxNode | null): { object: SyntaxNode; name: string } | undefined {
+  if (node?.type !== "member_expression" || node.childForFieldName("optional_chain")) return;
+  const object = node.childForFieldName("object");
+  const property = node.childForFieldName("property");
+  if (object && property?.type === "property_identifier") return { object, name: property.text };
+}
+
+function requireModule(value: SyntaxNode | null): string | undefined {
+  if (value?.type !== "call_expression" || value.childForFieldName("function")?.text !== "require") return;
+  const args = value.childForFieldName("arguments")?.namedChildren.filter(node => node?.type !== "comment");
+  if (args?.length === 1 && args[0]?.type === "string") return args[0].text.slice(1, -1);
+}
+
+/** Follow static top-level bindings and assignments in source order. */
+function extractCommonJS(root: SyntaxNode, symbols: ParsedSymbol[], imports: RawEdge[], language: GrammarKind): RawEdge[] {
+  const out: RawEdge[] = [];
+  const statements = root.namedChildren.filter(node => node !== null);
+  const declarations = statements.filter(node => ["lexical_declaration", "variable_declaration"].includes(node.type))
+    .flatMap(node => node.namedChildren.filter((child): child is SyntaxNode => child?.type === "variable_declarator"));
+  const declared = new Set([...symbols.filter(symbol => symbol.topLevel).map(symbol => symbol.name),
+    ...imports.map(edge => edge.localName), ...declarations.map(node => node.childForFieldName("name")?.text)]);
+  const bindings = new Map<string, RawEdge>();
+  const anchor = (node: SyntaxNode) => ({ index: node.startIndex, line: node.startPosition.row + 1 });
+  if (!declared.has("require")) {
+    for (const declaration of declarations) {
+      if (declaration.hasError) continue;
+      const left = declaration.childForFieldName("name");
+      const value = declaration.childForFieldName("value");
+      const property = member(value);
+      const modulePath = requireModule(property?.object ?? value);
+      if (!modulePath) continue;
+      const addBinding = (name: string, localName: string, importKind: "named" | "require") => {
+        const edge: RawEdge = { ...anchor(declaration), kind: "import", name, localName, importKind, module: modulePath };
+        bindings.set(localName, edge);
+        out.push(edge);
+      };
+      const count = out.length;
+      if (left?.type === "identifier") addBinding(property?.name ?? "module.exports", left.text, property ? "named" : "require");
+      if (left?.type === "object_pattern" && !property) {
+        for (const entry of left.namedChildren) {
+          if (!entry) continue;
+          const key = entry.childForFieldName("key");
+          const alias = entry.childForFieldName("value");
+          if (entry.type === "shorthand_property_identifier_pattern") addBinding(entry.text, entry.text, "named");
+          if (key?.type === "property_identifier" && alias?.type === "identifier") addBinding(key.text, alias.text, "named");
+        }
+      }
+      if (out.length > count) symbols.push(symbolFromNode(declaration, modulePath, "import", language));
+    }
+  }
+
+  const exported = new Map<string, { value: SyntaxNode; statement: SyntaxNode }>();
+  let aliasesModule = true;
+  for (const statement of statements) {
+    let assignment = statement.type === "expression_statement" ? statement.firstNamedChild : null;
+    if (assignment?.type !== "assignment_expression" || assignment.hasError) continue;
+    const outer = assignment.childForFieldName("left");
+    const nested = assignment.childForFieldName("right");
+    const outerMember = member(outer);
+    const innerMember = member(nested?.childForFieldName("left") ?? null);
+    const relinksExports = !declared.has("exports") && !declared.has("module") && nested?.type === "assignment_expression"
+      && ((outer?.text === "exports" && innerMember?.object.text === "module" && innerMember.name === "exports")
+        || (outerMember?.object.text === "module" && outerMember.name === "exports" && nested.childForFieldName("left")?.text === "exports"));
+    if (relinksExports && outer?.text === "exports") assignment = nested;
+    const left = assignment.childForFieldName("left");
+    const right = (relinksExports ? nested : assignment).childForFieldName("right");
+    if (!right) continue;
+    if (left?.type === "identifier" && left.text === "exports") aliasesModule = false;
+    const target = member(left);
+    if (!target) continue;
+    const object = member(target.object);
+    if (!declared.has("module") && target.object.text === "module" && target.name === "exports") {
+      aliasesModule = relinksExports;
+      exported.clear();
+      if (right.type === "object") {
+        for (const entry of right.namedChildren) {
+          if (!entry) continue;
+          const key = entry.childForFieldName("key") ?? entry.childForFieldName("name");
+          const value = entry.type === "pair" ? entry.childForFieldName("value") : entry;
+          if (entry.type === "shorthand_property_identifier") exported.set(entry.text, { value: entry, statement });
+          if (key?.type === "property_identifier" && value) exported.set(key.text, { value, statement });
+          // A spread or computed key may overwrite any preceding property.
+          if (entry.type === "spread_element" || key?.type === "computed_property_name") exported.clear();
+        }
+      } else {
+        exported.set("module.exports", { value: right, statement });
+      }
+    } else if ((!declared.has("exports") && aliasesModule && target.object.text === "exports")
+      || (!declared.has("module") && object?.object.text === "module" && object.name === "exports")) {
+      exported.set(target.name, { value: right, statement });
+    }
+  }
+  for (const [exportName, { value, statement }] of exported) {
+    const property = member(value);
+    const binding = bindings.get(property?.object.text ?? value.text);
+    const modulePath = !declared.has("require") ? requireModule(property?.object ?? value) : undefined;
+    if (modulePath || (binding && (!property || binding.importKind === "require"))) {
+      const name = property?.name ?? binding?.name ?? "module.exports";
+      const forwardsModule = exportName === "module.exports" && name === "module.exports";
+      out.push({ ...anchor(statement), kind: "reexport", module: modulePath ?? binding?.module,
+        name, exportName: forwardsModule ? undefined : exportName, commonJS: forwardsModule });
+      continue;
+    }
+    const symbol = commonJSExportSymbol(value, exportName, symbols, language);
+    if (symbol) {
+      symbol.exportedNames.push(exportName);
+    } else {
+      // An explicit value shadows any same-named symbol inherited via forwarding.
+      out.push({ ...anchor(statement), kind: "reexport", name: exportName, exportName });
+    }
+  }
+  return out;
+}
+
+function commonJSExportSymbol(value: SyntaxNode, exportName: string, symbols: ParsedSymbol[], language: GrammarKind) {
+  if (value.type === "identifier" || value.type === "shorthand_property_identifier") {
+    const matches = symbols.filter(symbol => symbol.topLevel && symbol.type !== "import" && symbol.name === value.text);
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+  if (!["class", "method_definition", "function_expression", "generator_function", "arrow_function"].includes(value.type)) return;
+  const existing = symbols.find(row => row.startIndex === value.startIndex && row.endIndex === value.endIndex);
+  if (existing) return existing;
+  const type = value.type === "class" ? "class" : "function";
+  const symbol = symbolFromNode(value, value.childForFieldName("name")?.text ?? exportName, type, language);
+  symbols.push(symbol);
+  return symbol;
 }
 
 function extractImports(root: SyntaxNode): RawEdge[] {

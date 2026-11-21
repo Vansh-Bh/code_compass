@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { issuePathReferences, matchPathReferences } from "../lib/mapping/path-references";
 import { chunkLines } from "../lib/retrieval/chunk";
 
 test("windows preserve exact lines, blank sections, CRLF and UTF-8 size caps", () => {
@@ -50,4 +51,32 @@ test("CLI keeps project filtering by default and exposes raw baseline explicitly
   assert.deepEqual(searchArguments(["19", "login", "--all"]).options, { scope: "all", deduplicate: true });
   assert.deepEqual(searchArguments(["19", "login", "--raw"]).options, { scope: "all", deduplicate: false });
   assert.equal(searchArguments(["19", "how", "does", "login", "work"]).query, "how does login work");
+});
+test("issue file references retain mention order and resolve only unambiguous current paths", () => {
+  const references = issuePathReferences({
+    title: "Check `src/worker.ts:31` and guide.md.",
+    body: [
+      "https://github.com/example/project/blob/release/next/config.json#L4",
+      "https://github.com/other/project/blob/main/missing.ts",
+      "https://example.com/src/external.ts",
+      "../parent.ts",
+      "./root.ts",
+      "README.md",
+    ].join(" "),
+  }, { owner: "Example", name: "Project", defaultBranch: "release/next" });
+  assert.deepEqual(references, ["src/worker.ts", "guide.md", "./config.json", "./root.ts", "README.md"]);
+  assert.deepEqual([...matchPathReferences(references, [
+    "src/worker.ts", "docs/guide.md", "examples/guide.md", "config.json", "other/config.json", "nested/root.ts", "README.md",
+  ])], [["src/worker.ts", "src/worker.ts"], ["config.json", "./config.json"], ["README.md", "README.md"]]);
+});
+
+test("issue file references use nearby directories and same-named documentation sites", () => {
+  const references = issuePathReferences({
+    title: "`index.d.ts` file within example.org/types/runtime.",
+    body: "See https://example.org/en/guide.html#setup and https://elsewhere.org/something.html. Ignore https://example.org/%00.html.",
+  }, { owner: "example", name: "example.org", defaultBranch: null });
+  assert.deepEqual(references, ["./types/runtime/index.d.ts", "index.d.ts", "./en/guide.md"]);
+  assert.deepEqual([...matchPathReferences(references, ["types/runtime/index.d.ts", "index.d.ts", "en/guide.md"])], [
+    ["types/runtime/index.d.ts", "./types/runtime/index.d.ts"], ["en/guide.md", "./en/guide.md"],
+  ]);
 });

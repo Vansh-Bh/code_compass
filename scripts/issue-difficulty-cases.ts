@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { collectPREvidence } from "../lib/issues/pr-evidence";
+import { github } from "../lib/mcp/github-client";
+
 export const clarityLevels = { minimal: 0, actionable: 1, detailed: 2 } as const;
 export const scopeLevels = { small: 0, moderate: 1, involved: 2 } as const;
 
@@ -114,3 +118,21 @@ export const reviewedIssueCases = [
     review: "The report specifies the API behavior and two pages to update. The patch adds examples to the Express 4 and 5 references.",
   },
 ] as const satisfies readonly ReviewedIssueCase[];
+
+export async function loadReviewedCase(example: ReviewedIssueCase) {
+  const [owner, name] = example.repository.split("/");
+  const issueUrl = `https://github.com/${example.repository}/issues/${example.issue}`;
+  const issue = await github.getIssue(owner, name, example.issue);
+  const labels = issue.labels.map(label => label.name).sort();
+  const issueInputSha256 = createHash("sha256")
+    .update(JSON.stringify({ title: issue.title, body: issue.body, labels }))
+    .digest("hex");
+  if (issue.state !== "closed" || issueInputSha256 !== example.issueInputSha256) {
+    throw new Error(`Issue differs from the reviewed snapshot: ${issueUrl}`);
+  }
+  const evidence = await collectPREvidence(github, owner, name, example.pull);
+  if (!evidence.merged || evidence.baseSha !== example.baseSha || evidence.headSha !== example.headSha) {
+    throw new Error(`PR differs from the reviewed merge: ${evidence.url}`);
+  }
+  return { owner, name, issueUrl, issue, labels, issueInputSha256, evidence };
+}
