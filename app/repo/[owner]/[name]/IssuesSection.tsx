@@ -1,10 +1,14 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import Link from "next/link";
+import { FitBadge } from "@/components/understanding/FitBadge";
+import { currentUser } from "@/lib/auth/session";
 import { repoHref } from "@/lib/understanding/links";
 import { db } from "@/lib/db/client";
 import { issues, prEvidence, issuePRReviews, type Repo } from "@/lib/db/schema";
 import { editPRReview, type ReviewChange } from "@/lib/issues/edit-pr-review";
+import { loadProfile, repositoryLanguage } from "@/lib/profile/profile";
+import { scoreFit } from "@/lib/scoring/fit";
 import { RefreshIssuesButton } from "./RefreshIssuesButton";
 import { ReviewControls } from "./ReviewControls";
 
@@ -41,6 +45,9 @@ export async function IssuesSection({ repo, owner, name, query }: {
     ? await loadIssuePage(repo.id, previous ? "not_open" : "open", requestedPage)
     : { rows: [], reviews: [], total: 0, page: 1, pageCount: 1 };
   const reviewsByIssue = Map.groupBy(reviews.slice(0, MAX_REVIEWS), review => review.issueId);
+  const user = rows.length ? await currentUser() : undefined;
+  const profile = user ? await loadProfile(user.id) : undefined;
+  const language = profile && repo ? await repositoryLanguage(repo.owner, repo.name) : undefined;
   const repoPath = `/repo/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
   function issuePageHref(showPrevious: boolean, number = 1) {
     const params = new URLSearchParams();
@@ -68,6 +75,7 @@ export async function IssuesSection({ repo, owner, name, query }: {
       {previous ? "No previously open issues are retained." : "No open issues were returned by the last refresh."}
     </p>}
     {reviews.length > MAX_REVIEWS && <p className="text-xs">Showing at most 1,000 saved PR associations for this page.</p>}
+    {rows.length > 0 && !profile && <Link href="/profile" prefetch={false} className="inline-block text-sm underline underline-offset-2">Set up your profile for fit estimates</Link>}
     <div className="space-y-3">
       {rows.map((issue) => <article key={issue.id} className="rounded-lg border p-4 space-y-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -79,6 +87,7 @@ export async function IssuesSection({ repo, owner, name, query }: {
         <div className="flex flex-wrap gap-2 text-xs">
           <span>Difficulty estimate: {issue.difficultyScore}/100</span>
           <span>Clarity signals: {issue.clarityScore}/100</span>
+          {profile && <FitBadge score={scoreFit(profile, issue.difficultyScore, language)} />}
           {issue.labels.slice(0, 10).map((label, index) => <span key={`${label}-${index}`} className="rounded bg-secondary px-2 py-0.5">{label}</span>)}
           {issue.labels.length > 10 && <span>+{issue.labels.length - 10} labels</span>}
         </div>

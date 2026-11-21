@@ -1,6 +1,6 @@
 # CodeCompass
 
-CodeCompass helps developers discover open-source repositories, inspect their code structure, and search source/docs with keywords or local embeddings. Open issues can be refreshed and sorted using transparent heuristic signals. PR-backed scoring, issue-to-code mapping, generated explanations, and contribution tracking remain future work.
+CodeCompass helps developers discover open-source repositories, inspect their code, and find issues to contribute to. It includes issue-to-file mapping, local cited explanations and chat, and private contribution tracking with a personalized fit estimate.
 
 ## Current capabilities
 
@@ -10,9 +10,10 @@ CodeCompass helps developers discover open-source repositories, inspect their co
 - Retained source/doc chunks with commit SHAs, content hashes and exact line ranges.
 - PostgreSQL keyword search and optional local Ollama semantic search with resumable indexing.
 - Independent GitHub issue refresh, cached open lists and explainable no-LLM difficulty/clarity signals.
+- Local accounts, private status and notes for tracked issues, and a skill profile that powers issue fit estimates.
 - Versioned SQL upgrades, regression tests and isolated database integration tests.
 
-Search currently runs through terminal commands. Default project scope now excludes recognizable reference/generated content and reduces overlapping passages. Real-repository checks still show unsupported-query false positives; ranking needs broader evaluation before issue mapping. See the [audit](docs/CODEBASE_AUDIT.md), [roadmap](docs/UPDATED_ROADMAP.md) and [progress](docs/DEVELOPMENT_PROGRESS.md).
+Search runs through terminal commands and supplies evidence for repository chat. The default project scope excludes recognizable reference and generated content and reduces overlapping passages. Unsupported queries can still rank unrelated files. [Audit](docs/CODEBASE_AUDIT.md) · [Roadmap](docs/UPDATED_ROADMAP.md) · [Progress](docs/DEVELOPMENT_PROGRESS.md)
 
 ## Setup
 
@@ -116,7 +117,10 @@ No paid API key is required. Existing retained chunks can be embedded without re
 | Entry point | Purpose |
 | --- | --- |
 | `/discover` | Repository cards and contribution signals |
-| `/repo/{owner}/{name}` | Analysis status, file breakdown and first 100 symbols |
+| `/repo/{owner}/{name}` | Analysis status, searchable symbols and cached issues |
+| `/account` | Create an account, sign in or sign out |
+| `/contributions` | Private status and notes for tracked issues |
+| `/profile` | Languages and skill levels used in fit estimates |
 | `GET /api/discover` | Cached discovery results and refresh state |
 | `POST /api/ingest` | Queue `{ "owner": "...", "name": "..." }`; `?force=true` requests re-ingestion |
 | `GET /api/jobs/{id}/status` | Job status and errors |
@@ -204,3 +208,12 @@ Start Ollama and restart the app. `GENERATION_BASE_URL` defaults to `http://loca
 To include commit subjects in issue evidence, set `GENERATION_HISTORY_ROOT` to a directory with Git checkouts under `OWNER/REPO`. The checkout needs the indexed commit and its history. The ranker uses matching ancestor commits from the indexed revision.
 
 Each generated claim must carry an ID from the supplied evidence, and invalid IDs are rejected before display or caching. The local model still decides whether the evidence supports its interpretation. Open citations to verify behavior before making a change.
+
+## Track contributions and personalize issue fit
+
+Run `npm run db:migrate` to apply migration 0006. Open **Account** and create a local username and password. Each account has its own tracked issues, notes, and skill profile. Use HTTPS for a production deployment.
+
+- Open a cached issue and select **Track this issue**. The **Progress** page groups tracked issues by status and lets you update private notes, move entries between groups, or remove a bookmark.
+- In **Profile**, enter languages and rate your backend, Git, and open-source experience. The repository issue list and issue detail display your updated fit estimate. Your profile can be edited or removed there.
+
+Fit combines self-reported readiness and the issue's existing difficulty estimate. Readiness uses backend, Git, and open-source levels with weights of 40%, 30%, and 30%. The score starts at 65 and adjusts by 0.55 points per point of readiness above or below estimated difficulty. When both your languages and the repository's primary language are known, a match adds 8 points and a mismatch subtracts 8 points. The result is rounded and bounded to 0–100. Treat the percentage as a heuristic estimate.

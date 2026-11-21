@@ -53,8 +53,8 @@ Current verification, with earlier specialized checks retained:
 
 | Check | Result |
 | --- | --- |
-| `npm test` | 45 cases passed |
-| Isolated PostgreSQL/pgvector integration | 21 cases passed |
+| `npm test` | 48 cases passed |
+| Isolated PostgreSQL/pgvector integration | 22 cases passed |
 | TypeScript (`--noEmit --incremental false`) | Passed |
 | Grammar compilation | TypeScript, TSX and JavaScript queries compiled |
 | Lint | Passed with five baseline warnings |
@@ -181,3 +181,11 @@ Issue detail opens a local Ollama explanation backed by Phase 7 ranked paths, re
 Repository pages now provide a searchable symbol directory, symbol detail with connected source and static test imports, and an interactive React Flow graph. Repository chat shares the evidence assembly and citation validator, streaming complete claims after validating their citation IDs. The issue checklist uses cited suggestions and keeps checkbox state in the open page. Citation validation checks the evidence identifiers and locations supplied to Ollama. Interpretation quality still depends on the model and retrieval.
 
 The 45 unit tests, 21 isolated PostgreSQL integration tests, TypeScript and the default Turbopack build passed. Lint retained five existing warnings. Firefox exercised the issue detail and checklist, the cache, symbol filtering, graph-node navigation and streamed chat with the installed `qwen2.5-coder:7b` against a synthetic shipment repository. [Setup and usage](../README.md#explain-an-issue-or-ask-about-code)
+
+## Local identity and Phases 10 and 11
+
+Migration 0006 adds local accounts, hashed expiring sessions, per-account skill profiles, and tracked issues. Sign-in rotates the browser's session, and sign-out revokes it. Every profile and contribution mutation resolves the account from the active session. Contribution writes select by owner and version to protect concurrent edits. Tracking the same issue twice preserves its current status and notes. Entries retain title and difficulty captured at tracking time so they can link to GitHub if an issue leaves the local cache.
+
+Issue detail now links into private progress tracking, and the progress dashboard groups entries by status. Profile edits update fit estimates shown on issue cards and issue detail. The fit calculation uses the current heuristic difficulty, self-reported skill levels, and a language match when both inputs are known. [Account setup and fit formula](../README.md#track-contributions-and-personalize-issue-fit)
+
+The 48 unit tests, 22 disposable PostgreSQL integration tests, TypeScript checks and production build passed. Lint retained five existing warnings. Migration 0006 created its tables on the disposable schema and reran cleanly. Firefox confirmed registration and sign-out, private progress for two accounts, status and notes editing, bookmark removal, and a fixture fit estimate that changed from 40% to 95% after updating the profile.

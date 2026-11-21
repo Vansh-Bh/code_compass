@@ -73,7 +73,7 @@ Inspect the PR and issue yourself. Only if you confirm their association, run:
 npm run issues:pr -- lingdojo/kana-dojo 34145 --save --issue 34129 --confirm --note "Reviewed the PR diff against this issue"
 ```
 
-Use the actual issue number and your own review note. The issue must be cached in the same repository. A mention alone never creates a link. Confirmation is a local manual association, not proof that GitHub closed the issue. Open/unmerged PRs can be linked but remain clearly marked; they are not completed historical fixes. No contributor identity system exists yet; the stored note/time record the local review action.
+Use the actual issue number and your own review note. The issue must be cached in the same repository. A mention alone never creates a link. Confirmation is a local manual association, not proof that GitHub closed the issue. Open/unmerged PRs can be linked but remain clearly marked; they are not completed historical fixes. PR review notes and timestamps record local review actions independently of contributor accounts.
 
 The command fetches and validates the full PR before opening a write transaction, then atomically upserts evidence and any explicit review. Failures preserve existing evidence and associations. `pr_evidence` stores the latest successful snapshot; `issue_pr_reviews` stores the exact snapshot, fingerprint, note and time approved for each issue/PR pair. Repeated saves reuse identity. Changed evidence makes an existing review stale until explicitly confirmed again; its prior snapshot stays available. Source re-ingestion and missing-open issue updates do not erase these records. Deleting the repository cascades to them.
 

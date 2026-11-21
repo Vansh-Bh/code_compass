@@ -67,11 +67,12 @@ The baseline above records the state before the follow-up milestones; it is not 
 | 6 | Phase 6A implemented | PR-history file signals, score calibration and optional local-model clarity scoring |
 | 7–8 | Ranked file candidates and citation-validated, revision-aware issue explanations | Independent ranking and explanation-quality evaluation |
 | 9 | Searchable symbols, graph exploration, streaming code chat and issue onboarding | Broader graph and chat quality evaluation |
-| 10–12 | Not implemented | Identity, tracking, personalization and production ranking evaluation |
+| 10–11 | Local accounts, private contribution tracking and profile-based fit estimates | Broader calibration of fit scores |
+| 12 | Initial development benchmarks | Independent retrieval, mapping and explanation-quality evaluation |
 
 Initial real-repository comparison ranked archived research HTML, license text and unrelated symbols among matches. The retrieval correction now excludes recognizable reference/generated categories by default and diversifies overlapping evidence, with explicit all/raw modes. It applies at query time to existing stored chunks/vectors and labels result corpora. Exact filters and real before/after checks are in [RETRIEVAL_EVALUATION.md](RETRIEVAL_EVALUATION.md). Unsupported sign-in questions still return unrelated application code; no authentication flow or general search accuracy is claimed. Synthetic synonym tests remain functional checks, not benchmarks.
 
-Authentication/user isolation, CI automation, archive budgets, standalone parser-asset tracing and large-repository performance remain incomplete. No paid LLM integration is configured. The homepage/assets, environment template, diagnostics and duplicated documentation were cleaned up for repository review. Original plans and shared agent instructions remain versioned.
+Accounts isolate profiles and contribution tracking. Deployment-wide authorization, CI automation, archive budgets, standalone parser-asset tracing and large-repository performance remain incomplete. No paid LLM integration is configured. The homepage/assets, environment template, diagnostics and duplicated documentation were cleaned up for repository review. Original plans and shared agent instructions remain versioned.
 
 For milestone history, runtime fixes and test results, see [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md). For priorities/acceptance criteria, see [UPDATED_ROADMAP.md](UPDATED_ROADMAP.md); local model setup is in [LOCAL_SEMANTIC_SEARCH.md](LOCAL_SEMANTIC_SEARCH.md).
 

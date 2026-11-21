@@ -25,7 +25,8 @@ No paid API provider is configured. Preserve the user's preference for local/no-
 | 3 | Phase 7 ranked file candidates and initial Phase 12 benchmark — implemented, including path signals and static module forwarding | Relevant retrieval, issues, graph, commit/PR file history | Rank files with separate retrieval/graph/history components; benchmark against reviewed pre-fix snapshots; validate evidence on independent cases before using rankings for explanations |
 | 4 | Phase 8 explanations — implemented | Ranking, retained source, issue/revision identities; local Ollama | Structured claims, validated citation IDs, revision-aware caching and issue detail |
 | 5 | Phase 9 understanding UI — implemented | Retrieval, graph and shared explanation context | Symbol drill-down, graph exploration, cited streaming chat and issue onboarding |
-| 6 | Identity prerequisite, then Phases 10–11 | Issues, explicit user identity and issue detail | Isolated profile/contribution CRUD, tracking statuses/notes and profile-dependent fit scores |
+| 6 | Local identity and Phases 10–11 — implemented | Issues and issue detail | Account-scoped profiles, contribution statuses and notes, and personalized issue fit estimates |
+| 7 | Phase 12 broader evaluation | Retrieval, mapping, generated answers and fit estimates | Independent examples and reproducible measures of relevance and explanation quality |
 
 ## Operational work to preserve
 
@@ -53,4 +54,4 @@ The repository overview now supports browsing previously open cached issues, edi
 
 Phase 7 ranks cached issues against indexed file inventories and uses bounded symbol-graph proximity and optional ancestor history. The ranker recognizes explicit file references, and ingestion follows static CommonJS and ES module re-export chains. The [development benchmark](RETRIEVAL_EVALUATION.md#issue-to-file-ranking) uses nine reviewed pre-fix snapshots. Broader independent evaluation remains open.
 
-Phases 8 and 9 use local Ollama generation over bounded, revision-pinned evidence. The next delivery starts with user identity prerequisites for progress tracking.
+Phases 8 and 9 use local Ollama generation over bounded, revision-pinned evidence. Phases 10 and 11 add local accounts, a private progress dashboard, and issue fit estimates that update with the signed-in user's skills. [Account setup and tracking](../README.md#track-contributions-and-personalize-issue-fit)

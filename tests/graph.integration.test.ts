@@ -222,6 +222,87 @@ test("mapping uses exact issue file references and follows persisted CommonJS an
   assert.deepEqual((await rankFiles(repo.id, { title: "guide.md", body: null })).files, []);
 });
 
+test("local sessions rotate and expire, and profiles and contributions stay scoped to their accounts", async () => {
+  const { randomUUID } = await import("node:crypto");
+  const { issues, userSessions, users } = await import("../lib/db/schema");
+  const { authenticateAccount, createSession, registerAccount, revokeSession, sessionUser } = await import("../lib/auth/identity");
+  const { listContributions, removeContribution, trackedIssueStatus, trackIssue, updateContribution } =
+    await import("../lib/contributions/contributions");
+  const { loadProfile, removeProfile, saveProfile } = await import("../lib/profile/profile");
+  const { scoreDifficulty } = await import("../lib/scoring/difficulty");
+  const username = `progress-${randomUUID().slice(0, 8)}`;
+  const password = "test credentials only";
+  const first = await registerAccount(username.toUpperCase(), password);
+  assert(first);
+  try {
+    const second = await registerAccount(`${username}-other`, password);
+    assert(second);
+    try {
+      assert.equal(first.username, username);
+      assert.equal(await registerAccount(username, password), undefined);
+      assert.equal(await authenticateAccount(username, "incorrect credentials"), undefined);
+      assert.deepEqual(await authenticateAccount(username.toUpperCase(), password), first);
+
+      const original = await createSession(first.id);
+      assert.deepEqual(await sessionUser(original.token), first);
+      const [stored] = await db.select().from(userSessions).where(eq(userSessions.userId, first.id));
+      assert.notEqual(stored.tokenHash, original.token);
+      assert.equal(await sessionUser(stored.tokenHash), undefined);
+      const rotated = await createSession(second.id, original.token);
+      assert.equal(await sessionUser(original.token), undefined);
+      assert.deepEqual(await sessionUser(rotated.token), second);
+      await revokeSession(rotated.token);
+      assert.equal(await sessionUser(rotated.token), undefined);
+      const expiring = await createSession(first.id);
+      await db.update(userSessions).set({ expiresAt: new Date(0) }).where(eq(userSessions.userId, first.id));
+      assert.equal(await sessionUser(expiring.token), undefined);
+
+      const profile = { languages: ["TypeScript"], backendLevel: 2, gitLevel: 1, openSourceLevel: 3 } as const;
+      const skills = { ...profile, languages: [...profile.languages] };
+      await saveProfile(first.id, skills);
+      assert.deepEqual(await loadProfile(first.id), skills);
+      assert.equal(await loadProfile(second.id), undefined);
+      await saveProfile(second.id, { ...skills, languages: ["Go"], backendLevel: 0 });
+      assert.deepEqual((await loadProfile(first.id))?.languages, ["TypeScript"]);
+      await removeProfile(first.id);
+      assert.deepEqual((await loadProfile(second.id))?.languages, ["Go"]);
+
+      const { repo } = await jobFor("contribution-progress");
+      const [issue] = await db.insert(issues).values({
+        repoId: repo.id, number: 17, title: "A tracked issue", body: null, labels: [], state: "open",
+        fetchedAt: new Date(), ...scoreDifficulty({ body: null, labels: [] }),
+      }).returning();
+      assert.deepEqual(await Promise.all([trackIssue(first.id, issue.id), trackIssue(first.id, issue.id)]), [true, true]);
+      const [entry] = await listContributions(first.id);
+      assert.equal((await listContributions(first.id)).length, 1);
+      assert.equal(entry.status, "bookmarked");
+      assert.deepEqual(await listContributions(second.id), []);
+      const changes = { status: "in_progress" as const, notes: "My private notes" };
+      assert.equal(await updateContribution(second.id, entry.id, entry.version, changes), false);
+      assert.equal(await removeContribution(second.id, entry.id, entry.version), false);
+      assert.equal(await updateContribution(first.id, entry.id, entry.version, changes), true);
+      assert.equal(await updateContribution(first.id, entry.id, entry.version, { ...changes, notes: "stale" }), false);
+      assert.equal(await trackIssue(first.id, issue.id), true);
+      assert.equal(await trackedIssueStatus(first.id, repo.id, issue.number), "in_progress");
+      assert.equal(await trackIssue(second.id, issue.id), true);
+      assert.equal((await listContributions(second.id))[0].notes, "");
+
+      await db.delete(issues).where(eq(issues.id, issue.id));
+      const [archived] = await listContributions(first.id);
+      assert.equal(archived.cachedIssueId, null);
+      assert.equal(archived.title, issue.title);
+      assert.equal(archived.notes, changes.notes);
+      assert.equal(await removeContribution(first.id, entry.id, entry.version), false);
+      assert.equal(await removeContribution(first.id, archived.id, archived.version), true);
+      assert.equal((await listContributions(second.id)).length, 1);
+    } finally {
+      await db.delete(users).where(eq(users.id, second.id));
+    }
+  } finally {
+    await db.delete(users).where(eq(users.id, first.id));
+  }
+});
+
 test("issue explanations validate and cache evidence by revision and issue text, with repository-scoped chat and symbol reads", async t => {
   const { explanations, issues } = await import("../lib/db/schema");
   const { scoreDifficulty } = await import("../lib/scoring/difficulty");
@@ -506,7 +587,8 @@ test("migration command records upgrades once and rolls back failed SQL with its
     await runMigrations(client, path.resolve("migrations"), (line) => log.push(line));
     assert(log.includes("Database is up to date."));
     const rows = await client.query("SELECT name FROM codecompass_migrations ORDER BY name");
-    assert.deepEqual(rows.rows.map((r) => r.name), ["0001_retrieval.sql", "0002_embeddings.sql", "0003_issues.sql", "0004_pr_evidence.sql", "0005_explanations.sql"]);
+    assert.deepEqual(rows.rows.map((r) => r.name), ["0001_retrieval.sql", "0002_embeddings.sql", "0003_issues.sql",
+      "0004_pr_evidence.sql", "0005_explanations.sql", "0006_contributors.sql"]);
     const file = path.join(dir, "9999_failure.sql");
     await fs.writeFile(file, "BEGIN; CREATE TABLE migration_rollback_probe(id integer); SELECT * FROM codecompass_nonexistent_table; COMMIT;");
     await assert.rejects(runMigrations(client, dir, () => {}), /Migration failed/);

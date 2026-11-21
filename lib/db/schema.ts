@@ -1,4 +1,6 @@
 import { sql } from "drizzle-orm";
+import type { ContributionStatus } from "@/lib/contributions/types";
+import type { SkillLevel } from "@/lib/profile/types";
 import {
   pgTable,
   serial,
@@ -240,6 +242,46 @@ export const explanations = pgTable("explanations", {
   evidence: jsonb("evidence").$type<import("@/lib/explain/types").Evidence[]>().notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("explanations_issue_cache_idx").on(t.issueId, t.cacheKey)]);
+
+export const users = pgTable("users", {
+  id: serial("id").primaryKey(),
+  username: text("username").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("users_username_idx").on(t.username)]);
+
+export const userSessions = pgTable("user_sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (t) => [index("user_sessions_user_idx").on(t.userId), index("user_sessions_expiry_idx").on(t.expiresAt)]);
+
+export const userProfiles = pgTable("user_profiles", {
+  userId: integer("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  languages: jsonb("languages").$type<string[]>().notNull(),
+  backendLevel: integer("backend_level").$type<SkillLevel>().notNull(),
+  gitLevel: integer("git_level").$type<SkillLevel>().notNull(),
+  openSourceLevel: integer("open_source_level").$type<SkillLevel>().notNull(),
+}, (t) => [check("user_profiles_levels_check", sql`${t.backendLevel} BETWEEN 0 AND 3 AND ${t.gitLevel} BETWEEN 0 AND 3 AND ${t.openSourceLevel} BETWEEN 0 AND 3`)]);
+
+export const contributions = pgTable("contributions", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  repoId: integer("repo_id").notNull().references(() => repos.id, { onDelete: "cascade" }),
+  issueNumber: integer("issue_number").notNull(),
+  issueTitle: text("issue_title").notNull(),
+  difficultyScore: integer("difficulty_score").notNull(),
+  status: text("status").$type<ContributionStatus>().notNull().default("bookmarked"),
+  notes: text("notes").notNull().default(""),
+  version: integer("version").notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("contributions_user_issue_idx").on(t.userId, t.repoId, t.issueNumber),
+  index("contributions_repo_idx").on(t.repoId),
+  check("contributions_status_check", sql`${t.status} IN ('bookmarked', 'analyzing', 'in_progress', 'pr_opened', 'merged', 'abandoned')`),
+  check("contributions_bounds_check", sql`${t.issueNumber} > 0 AND ${t.difficultyScore} BETWEEN 0 AND 100 AND length(${t.notes}) <= 4000 AND ${t.version} > 0`),
+]);
 
 export const prEvidence = pgTable("pr_evidence", {
   id: serial("id").primaryKey(),
